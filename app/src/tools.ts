@@ -3,7 +3,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 
 export interface Hit { id: string; path: string; title: string; category: string; heading: string; score: number; snippet: string }
 export interface ConfidenceInputs { topScore: number; secondScore: number; titleMatch: boolean; hits: number; queryTerms: number }
-export interface Ticket { id: string; url: string; state: "open" | "closed"; summary: string; category: "it" | "hr"; priority?: string; createdAt: string; lastComment?: string }
+export interface Ticket { id: string; url: string; state: "open" | "closed"; summary: string; category: string; priority?: string; createdAt: string; lastComment?: string }
 export class ToolError extends Error { constructor(public kind: string, message: string) { super(message); } }
 
 function parse(result: any): any {
@@ -20,7 +20,7 @@ export function makeTools(mcp: Client) {
     searchKb: (query: string, limit = 3) => call("search_kb", { query, limit }) as Promise<{ hits: Hit[]; confidence: ConfidenceInputs }>,
     getArticle: (path: string) => call("get_article", { path }) as Promise<{ title: string; category: string; text: string }>,
     listCategories: () => call("list_categories", {}) as Promise<{ category: string; articles: string[] }[]>,
-    createTicket: (t: { email: string; summary: string; description: string; category: "it" | "hr"; priority?: string }) => call("create_ticket", t) as Promise<Ticket>,
+    createTicket: (t: { email: string; summary: string; description: string; category: string; priority?: string }) => call("create_ticket", t) as Promise<Ticket>,
     listTickets: (email: string) => call("list_tickets", { email }) as Promise<Ticket[]>,
     getTicket: (id: string) => call("get_ticket", { id }) as Promise<Ticket | null>,
   };

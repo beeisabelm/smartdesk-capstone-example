@@ -2,6 +2,7 @@
 // Nodes: classify → answer | escalate (draft + collect email) → confirm (interrupt → create_ticket) | status | smalltalk.
 // Lines marked TODO(student) are where a submission should make its own choices (prompts, schemas, retries).
 import { Annotation, END, START, StateGraph, interrupt, MemorySaver, messagesStateReducer } from "@langchain/langgraph";
+import { profile } from "./profile.js";
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { z } from "zod";
@@ -14,7 +15,7 @@ export type Intent = z.infer<typeof Intent>;
 export const PendingTicket = z.object({
   summary: z.string().max(120),
   description: z.string(),
-  category: z.enum(["it", "hr"]),
+  category: z.enum(profile.categories as [string, ...string[]]),
   priority: z.enum(["low", "medium", "high", "critical"]).optional(),
 });
 export type PendingTicket = z.infer<typeof PendingTicket>;
@@ -49,7 +50,7 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
     // TODO(student): tune this prompt; consider few-shot examples from docs/EVALUATION.md.
     let out: z.infer<typeof ClassifyOut>;
     try { out = (await llm.withStructuredOutput(ClassifyOut, { name: "classify" }).invoke([
-      new SystemMessage("You route messages for an IT/HR help-desk agent at Nimbus Works. Intents: question (an IT/HR/onboarding/payroll question), ticket_status (asks about an existing ticket), greeting (hello/thanks/small talk), out_of_scope (unrelated: weather, sports, personal advice), provide_email (the message is mainly an email address), confirm_yes / confirm_no (answering a yes/no confirmation). If an email address appears anywhere, extract it."),
+      new SystemMessage(`You route messages for ${profile.assistantName}, the ${profile.domain} for ${profile.orgName}. Intents: question (a question within scope: ${profile.scope}), ticket_status (asks about an existing ticket), greeting (hello/thanks/small talk), out_of_scope (unrelated: weather, sports, personal advice), provide_email (the message is mainly an email address), confirm_yes / confirm_no (answering a yes/no confirmation). If an email address appears anywhere, extract it.`),
       ...s.messages.slice(-6),
     ])) as z.infer<typeof ClassifyOut>; } catch (e: any) {
       // F.2: the model is down after the SDK's own retries — degrade to a keyword router rather than crash.
@@ -72,7 +73,7 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
     // TODO(student): decide whether to fetch the full article for the top hit (get_article) when snippets are short.
     let out: z.infer<typeof AnswerOut>;
     try { out = (await llm.withStructuredOutput(AnswerOut, { name: "answer" }).invoke([
-      new SystemMessage("You are SmartDesk, the Nimbus Works IT/HR help-desk assistant. Answer ONLY from the context. Quote numbers exactly. If the context does not cover the specific question (e.g. it covers sick leave but the user asks about paternity leave), set sufficient=false and leave answer empty. Be concise and friendly."),
+      new SystemMessage(`You are ${profile.assistantName}, the ${profile.domain} assistant for ${profile.orgName}. Answer ONLY from the context. Quote numbers exactly. If the context does not cover the specific question (e.g. it covers sick leave but the user asks about paternity leave), set sufficient=false and leave answer empty. Be concise and friendly.`),
       new HumanMessage(`Question: ${q}\n\nContext:\n${context}`),
     ])) as z.infer<typeof AnswerOut>; } catch (e: any) {
       // F.2: model unavailable → hand the employee the best article link instead of an error page.
@@ -86,11 +87,11 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
   async function escalate(s: S): Promise<Partial<S>> {
     // TODO(student): consider asking for priority explicitly for HR issues.
     const draft: PendingTicket = s.pendingTicket ?? (await llm.withStructuredOutput(PendingTicket, { name: "draft_ticket" }).invoke([
-      new SystemMessage("Draft a help-desk ticket from this conversation. summary: one line ≤120 chars. description: what the employee reported, in their words, plus what the assistant already tried. category: it or hr. priority: infer (low/medium/high/critical) or omit."),
+      new SystemMessage(`Draft a ${profile.ticketNoun} for ${profile.team} from this conversation. summary: one line ≤120 chars. description: what the ${profile.audience} asked or reported, in their words, plus what the assistant already tried. category: one of ${profile.categories.join(", ")}. priority: infer (low/medium/high/critical) or omit.`),
       ...s.messages.slice(-8),
     ])) as PendingTicket;
     if (!s.email) {
-      return { pendingTicket: draft, awaiting: "email_for_ticket", trace: ["escalate: need email"], messages: [new AIMessage(`I don't have a guide for that, so I can file a ${draft.category.toUpperCase()} ticket for you. What's your work email?`)] };
+      return { pendingTicket: draft, awaiting: "email_for_ticket", trace: ["escalate: need email"], messages: [new AIMessage(`I don't have that in my knowledge base, so I can file a ${draft.category} ${profile.ticketNoun} for you with ${profile.team}. ${profile.emailPrompt}`)] };
     }
     return { pendingTicket: draft, awaiting: undefined, trace: ["escalate: draft ready"] };
   }
@@ -101,7 +102,7 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
   // node; on resume it regenerated the draft — the kind of bug the eval and tests exist to catch.)
   async function confirm(s: S): Promise<Partial<S>> {
     const draft = s.pendingTicket!;
-    const decision = interrupt({ kind: "confirm_ticket", email: s.email, ticket: draft, question: `Here's the ticket I'll create:\n  • Title: ${draft.summary}\n  • Category: ${draft.category.toUpperCase()}${draft.priority ? `\n  • Priority: ${draft.priority}` : ""}\n  • Email: ${s.email}\n  • Description: ${draft.description}\nShall I go ahead? (yes/no)` }) as string;
+    const decision = interrupt({ kind: "confirm_ticket", email: s.email, ticket: draft, question: `Here's the ${profile.ticketNoun} I'll create:\n  • Title: ${draft.summary}\n  • Category: ${draft.category.toUpperCase()}${draft.priority ? `\n  • Priority: ${draft.priority}` : ""}\n  • Email: ${s.email}\n  • Description: ${draft.description}\nShall I go ahead? (yes/no)` }) as string;
     if (!/^\s*(y|yes|ok|sure|go ahead|please)\b/i.test(decision)) {
       return { pendingTicket: undefined, trace: ["confirm: no"], messages: [new AIMessage("Okay — nothing was filed. Tell me if you'd like to change anything or try again.")] };
     }
@@ -116,7 +117,7 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
 
   // ---- status ---------------------------------------------------------------------------------
   async function status(s: S): Promise<Partial<S>> {
-    if (!s.email) return { awaiting: "email_for_status", trace: ["status: need email"], messages: [new AIMessage("Sure — what's your work email so I can look up your tickets?")] };
+    if (!s.email) return { awaiting: "email_for_status", trace: ["status: need email"], messages: [new AIMessage(`Sure — ${profile.emailPrompt} I'll look up your ${profile.ticketNoun}s.`)] };
     try {
       // C.2: if the employee named a ticket id, show that one in detail.
       const id = lastHuman(s).match(/#\d+|MEM-\d+/i)?.[0];
@@ -137,8 +138,8 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
   async function smalltalk(s: S): Promise<Partial<S>> {
     const cats = await tools.listCategories();
     const msg = s.intent === "out_of_scope"
-      ? `I can only help with Nimbus Works IT and HR topics (${cats.map((c) => c.category).join(", ")}). What can I help you with there?`
-      : `Hi! I'm SmartDesk. Ask me about ${cats.map((c) => c.category).join(", ")} — or ask for the status of a ticket.`;
+      ? `I can only help with ${profile.scope} (categories: ${cats.map((c) => c.category).join(", ")}). What can I help you with there?`
+      : `Hi! I'm ${profile.assistantName}. Ask me about ${cats.map((c) => c.category).join(", ")} — or ask for the status of a ${profile.ticketNoun}.`;
     return { trace: [`smalltalk: ${s.intent}`], messages: [new AIMessage(msg)] };
   }
 

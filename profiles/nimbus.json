@@ -1,0 +1,14 @@
+{
+  "name": "nimbus",
+  "assistantName": "SmartDesk",
+  "orgName": "Nimbus Works",
+  "domain": "IT/HR help desk",
+  "audience": "employee",
+  "team": "the help desk",
+  "scope": "IT, HR, onboarding and payroll questions",
+  "ticketNoun": "ticket",
+  "categories": ["it", "hr"],
+  "kbDir": "./kb",
+  "emailPrompt": "What's your work email?",
+  "banner": "SmartDesk AI — Nimbus Works help desk."
+}

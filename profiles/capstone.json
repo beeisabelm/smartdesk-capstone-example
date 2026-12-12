@@ -1,0 +1,14 @@
+{
+  "name": "capstone",
+  "assistantName": "Capstone Desk",
+  "orgName": "the Capstone course (Enterprise Multi-Agent System)",
+  "domain": "course support desk",
+  "audience": "learner",
+  "team": "the instructor",
+  "scope": "the Capstone course: schedule and sessions, the six projects and the four patterns, setup (keys, Python, repo), own-idea rules, rubrics, submission and demo",
+  "ticketNoun": "question for the instructor",
+  "categories": ["course", "project"],
+  "kbDir": "./kb-capstone",
+  "emailPrompt": "What's the email you registered with?",
+  "banner": "Capstone Desk — course support for Capstone: Enterprise Multi-Agent System."
+}
