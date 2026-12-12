@@ -69,5 +69,27 @@ npm run eval -- --live  # also calls the model for grounding/self-check (needs A
 
 Record every change to τ, the scorer or the prompts as a new row. The row is the evidence for ADR-0002 and ADR-0003.
 
-## 5. What a reviewer should conclude from this file
+## 5. Cost and latency per path (fill from live runs)
+
+| Path | Model calls | Input tokens (p50) | Output tokens (p50) | $ per turn | Wall-clock p50 |
+|---|---|---|---|---|---|
+| Answer (classify + answer) | 2 | | | | |
+| Escalate → confirm → create | 2 + 1 tool | | | | |
+| Status | 1 + 1 tool | | | | |
+| Greeting / out of scope | 1 | | | | |
+
+Measure with the model's usage metadata on each response (LangChain exposes `usage_metadata`) and the trace timestamps; SPEC §5 targets ≤ $0.02 per turn and p50 ≤ 4 s for answers.
+
+## 6. Failure analysis (fill after the live run)
+
+Every eval miss gets a row. The taxonomy is what turns "it was wrong once" into the next engineering task.
+
+| # | Utterance | Expected | Got | Failure class | Root cause | Fix / owner |
+|---|---|---|---|---|---|---|
+| 12 (baseline) | When is payday? | answer | escalate | retrieval (tokeniser) | `when` not a stop word → matched a `## When` heading | add stop words; per-term normalisation (done) |
+| | | | | retrieval · confidence gate · model gate · routing · tool error · prompt | | |
+
+Classes: **retrieval** (right article not in top-3), **confidence gate** (right article, wrong τ decision), **model gate** (self-check wrong), **routing** (intent wrong), **tool error** (ticketing/API), **prompt** (answer unfaithful to the chunk). In production the same table is fed by thumbs-down signals and a weekly sample of 20 conversations; see ARCHITECTURE §10.
+
+## 7. What a reviewer should conclude from this file
 That escalation is a measured policy, not a hope; that the KB has gaps on purpose; and that the next improvement (hybrid retrieval) has a number to beat.

@@ -3,7 +3,7 @@
 **Status:** proposed (design note, not implemented) · **Date:** 2026-12-12
 
 ## Context
-The MVP serves one employee at a time from a CLI, spawns its MCP server as a child process, keeps state in memory, scores 14 articles with BM25 and files tickets one at a time against GitHub. A 500-person company could generate ~500–5,000 agent turns a day with peaks after all-hands emails and on Mondays. This ADR records what would change, in which order, and what each step costs — so that MVP decisions don't block the path.
+The MVP serves one employee at a time from a CLI, spawns its MCP server as a child process, keeps state in memory, scores 15 articles with BM25 and files tickets one at a time against GitHub. A 500-person company could generate ~500–5,000 agent turns a day with peaks after all-hands emails and on Mondays. This ADR records what would change, in which order, and what each step costs — so that MVP decisions don't block the path.
 
 ## Load model
 - 5,000 turns/day ≈ 0.06 turns/s average; peaks ×20 → ~1.2 turns/s.

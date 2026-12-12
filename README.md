@@ -14,15 +14,21 @@ An instructor-built example of what a complete capstone submission looks like fo
 
 Two processes: a LangGraph.js agent (`app/`) and a stdio MCP server (`mcp-server/`) that owns the knowledge base and the GitHub token. Full details: `docs/ARCHITECTURE.md`.
 
+## Before you run it (10 minutes, once)
+1. **Node 20+** (`node -v`). No Python needed.
+2. **An Anthropic API key** (`ANTHROPIC_API_KEY`) — or set `LLM_PROVIDER=azure` with the Azure OpenAI variables if that is what your program provides.
+3. **A repo to receive tickets.** Create an empty GitHub repo (e.g. `smartdesk-tickets`) with Issues enabled. Tickets must not go into this code repo.
+4. **A fine-grained personal access token:** GitHub → Settings → Developer settings → Personal access tokens → Fine-grained → Repository access: *only* the tickets repo → Permissions → **Issues: Read and write**. Copy it into `GITHUB_TOKEN`. (A classic token with `repo` scope also works but is broader than needed.)
+
 ## Run it (5 commands)
 ```bash
 git clone <this repo> && cd smartdesk-capstone-example
 npm ci
-cp .env.example .env            # fill ANTHROPIC_API_KEY, TICKETS_REPO, GITHUB_TOKEN
-npm run doctor                  # checks keys, token scopes, KB index
-npm run chat                    # REPL; try "How many sick days do I get?" then "My monitor flickers"
+cp .env.example .env            # fill ANTHROPIC_API_KEY, TICKETS_REPO=<you>/smartdesk-tickets, GITHUB_TOKEN
+npm run doctor                  # checks the model, the token's scopes on TICKETS_REPO, and the KB index
+npm run chat                    # REPL; try "How many sick days do I get?" then "Is there parking at the Austin office?"
 ```
-Offline / no GitHub token: `TICKETS_BACKEND=memory npm run chat`.
+Offline / no GitHub token: `TICKETS_BACKEND=memory npm run chat`. Your own documents: point `KB_DIR` at any folder of markdown files with the same front matter (see `kb/README.md`).
 
 ## Repository map
 | Path | What |
@@ -48,7 +54,7 @@ Offline / no GitHub token: `TICKETS_BACKEND=memory npm run chat`.
 | `TICKETS_REPO` | if github | `owner/name` of the repo that holds tickets |
 | `GITHUB_TOKEN` | if github | Fine-grained PAT, Issues: read & write on that repo |
 | `KB_DIR` | no | default `./kb` |
-| `CONFIDENCE_THRESHOLD` | no | default `0.45` (ADR-0003) |
+| `CONFIDENCE_THRESHOLD` | no | default `0.45` (ADR-0003; tuned on the eval set) |
 | `LANGSMITH_TRACING`, `LANGSMITH_API_KEY` | no | tracing (bonus) |
 
 ## Tests
@@ -57,9 +63,11 @@ npm test          # unit tests, offline: KB loader/scorer, confidence, memory ti
 npm run eval      # retrieval + routing metrics on docs/EVALUATION.md (no model needed)
 ```
 
-## Status of this example
-- Documents: complete.
-- Code: skeleton that compiles, with the pure parts implemented and tested (KB indexing and scoring, confidence, ticket backends, MCP tool surface). The graph nodes that call the model are written but marked `// TODO(student)` where a student should make their own choices (prompts, structured output schema, retry policy). See `docs/SPEC.md` §9.
+## Status of this example (be precise about this in your own README too)
+- **Documents:** complete.
+- **Code:** the whole flow is implemented — KB indexing and BM25 scoring, confidence, the MCP server with six tools, both ticket backends, and the LangGraph.js graph (classify → answer / escalate → confirm with `interrupt()` / status). The `// TODO(student)` markers are *tuning points* (prompts, priority collection, full-article fetch), not missing logic.
+- **Verified:** `npm ci`, `npm run build`, typecheck, `npm test` (17 offline tests with a scripted model and the memory backend) and `npm run eval` pass in a clean environment.
+- **Not verified by the author:** the live model path (`npm run chat`, `npm run doctor`) and a real GitHub ticket — run `npm run doctor` first. A strict grading of this example against the marking scheme is about 65–70/100; `docs/SPEC.md` §9 lists exactly what a full-marks submission adds.
 
 ## License
 MIT. Fictional company, fictional policies; do not reuse the HR content as real policy.

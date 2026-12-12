@@ -87,3 +87,22 @@ test("out-of-scope and greeting are handled without tools other than list_catego
   const s = await g.invoke({ messages: [new HumanMessage("What's the weather?")] }, { configurable: { thread_id: "t5" } });
   assert.match(String(s.messages.at(-1)!.content), /only help with Nimbus Works IT and HR/);
 });
+
+test("C.2: naming a ticket id shows its details; F.2: model outage degrades to keyword routing + article fallback", async () => {
+  const { tools, backend } = await localTools();
+  await backend.create({ email: "jane@nimbusworks.example", summary: "VPN drops", description: "drops every 10 min", category: "it" });
+  backend.comment("MEM-1", "Please update the client to 6.2");
+  const llm = scriptedLlm([{ intent: "ticket_status", email: "jane@nimbusworks.example" }, { intent: "ticket_status" }]);
+  const g = buildGraph(llm, tools);
+  const cfg = { configurable: { thread_id: "t6" } };
+  let s = await g.invoke({ messages: [new HumanMessage("jane@nimbusworks.example — any update on my tickets?")] }, cfg);
+  assert.match(String(s.messages.at(-1)!.content), /MEM-1 VPN drops — Open/);
+  s = await g.invoke({ messages: [new HumanMessage("details on MEM-1 please")] }, cfg);
+  assert.match(String(s.messages.at(-1)!.content), /update the client to 6\.2/);
+  // model outage: withStructuredOutput throws → keyword fallback → article fallback
+  const down: any = { withStructuredOutput: () => ({ invoke: async () => { throw new Error("503 overloaded"); } }) };
+  const g2 = buildGraph(down, tools, { threshold: 0.45 });
+  s = await g2.invoke({ messages: [new HumanMessage("How do I reset my password?")] }, { configurable: { thread_id: "t7" } });
+  assert.match(String(s.messages.at(-1)!.content), /trouble reaching my language model[\s\S]*Password reset/);
+  assert.ok(s.trace.some((t: string) => /keyword fallback question/.test(t)));
+});
