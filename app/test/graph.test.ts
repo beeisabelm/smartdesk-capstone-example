@@ -85,7 +85,7 @@ test("out-of-scope and greeting are handled without tools other than list_catego
   const { tools } = await localTools();
   const g = buildGraph(scriptedLlm([{ intent: "out_of_scope" }]), tools);
   const s = await g.invoke({ messages: [new HumanMessage("What's the weather?")] }, { configurable: { thread_id: "t5" } });
-  assert.match(String(s.messages.at(-1)!.content), /only help with Nimbus Works IT and HR/);
+  assert.match(String(s.messages.at(-1)!.content), /only help with IT, HR, onboarding and payroll/);
 });
 
 test("C.2: naming a ticket id shows its details; F.2: model outage degrades to keyword routing + article fallback", async () => {

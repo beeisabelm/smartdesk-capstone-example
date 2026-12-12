@@ -1,5 +1,6 @@
 // Pre-demo checks (SPEC §8): env vars, KB index, model reachability, GitHub token scopes. Creates nothing.
 import "dotenv/config";
+import { profile } from "./profile.js";
 import { createMcpClient } from "./mcpClient.js";
 import { makeTools } from "./tools.js";
 import { makeLlm, detectProvider } from "./llm.js";
@@ -41,6 +42,7 @@ async function main() {
   try {
     const t = makeTools(mcp);
     const cats = await t.listCategories();
+    ok(`Profile = ${profile.name} (${profile.assistantName}; KB ${process.env.KB_DIR})`);
     ok(`KB loaded: ${cats.length} categories, ${cats.reduce((a, c) => a + c.articles.length, 0)} articles`);
     const s = await t.searchKb("reset my password", 1);
     s.hits[0]?.path.includes("password") ? ok(`search_kb sanity: top hit ${s.hits[0].id}`) : bad(`search_kb sanity failed: ${JSON.stringify(s.hits[0])}`);

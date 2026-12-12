@@ -1,7 +1,11 @@
 // Ticket backends (ADR-0004). The MCP server owns the token; the agent never sees it.
 // `MemoryBackend` keeps tests offline; `FileBackend` persists tickets in a local JSON file (no GitHub needed); `GitHubBackend` is the real integration.
 
-export type Category = "it" | "hr";
+export type Category = string;
+/** Ticket categories come from TICKET_CATEGORIES (comma-separated; default "it,hr") so the same code serves other domains (see profiles/). */
+export function categories(env = process.env): string[] {
+  return (env.TICKET_CATEGORIES ?? "it,hr").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
 export type Priority = "low" | "medium" | "high" | "critical";
 
 export interface TicketInput {
@@ -38,7 +42,8 @@ export function validateInput(i: TicketInput): void {
   if (!EMAIL.test(i.email)) throw new TicketError("A valid employee email is required.", "validation");
   if (!i.summary?.trim() || i.summary.length > 120) throw new TicketError("Summary is required (max 120 chars).", "validation");
   if (!i.description?.trim()) throw new TicketError("Description is required.", "validation");
-  if (i.category !== "it" && i.category !== "hr") throw new TicketError("Category must be it or hr.", "validation");
+  const cats = categories();
+  if (!cats.includes(i.category)) throw new TicketError(`Category must be one of: ${cats.join(", ")}.`, "validation");
 }
 
 /** In-memory backend. Set MEMORY_FAIL=1 to simulate an outage (OPS-2 tests, demo failure beat). */
@@ -94,12 +99,19 @@ export class FileBackend implements TicketBackend {
     const t = (await this.load()).find((x) => x.id === id);
     return t ? strip(t) : null;
   }
-  /** Add a comment to a ticket (simulates the help desk responding): edit the JSON file, or call this from a script. */
+  /** Add a comment to a ticket (the team responding). Used by the tickets web app (`npm run tickets-web`). */
   async comment(id: string, text: string): Promise<void> {
     const all = await this.load(); const t = all.find((x) => x.id === id);
     if (!t) throw new TicketError(`No ticket ${id}`, "not_found");
     t.lastComment = text; await this.save(all);
   }
+  async setState(id: string, state: "open" | "closed"): Promise<void> {
+    const all = await this.load(); const t = all.find((x) => x.id === id);
+    if (!t) throw new TicketError(`No ticket ${id}`, "not_found");
+    t.state = state; await this.save(all);
+  }
+  /** Everything, newest first (web app). */
+  async listAll(): Promise<(Ticket & { email: string })[]> { return (await this.load()).slice().reverse(); }
 }
 
 /** GitHub Issues backend. Tickets are issues labelled `helpdesk` + category; the body starts with "Employee: <email>". */
@@ -145,7 +157,7 @@ export class GitHubBackend implements TicketBackend {
 }
 const toTicket = (i: any): Ticket => ({
   id: `#${i.number}`, url: i.html_url, state: i.state === "closed" ? "closed" : "open", summary: i.title,
-  category: (i.labels ?? []).some((l: any) => (l.name ?? l) === "hr") ? "hr" : "it",
+  category: (i.labels ?? []).map((l: any) => String(l.name ?? l)).find((n: string) => categories().includes(n)) ?? categories()[0],
   priority: ((i.labels ?? []).map((l: any) => l.name ?? l).find((n: string) => n.startsWith("priority:")) ?? "").replace("priority:", "") || undefined,
   createdAt: i.created_at,
 });

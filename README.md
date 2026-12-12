@@ -30,6 +30,18 @@ npm run chat                    # REPL; try "How many sick days do I get?" then 
 ```
 No GitHub repo or token yet: `TICKETS_BACKEND=file npm run chat` keeps tickets in `./data/tickets.json` (survives restarts; `status` works across runs). `TICKETS_BACKEND=memory` is the in-process variant the tests use. Both count as a mock for grading — the GitHub backend is the real integration. Your own documents: point `KB_DIR` at any folder of markdown files with the same front matter (see `kb/README.md`).
 
+## Course-support mode (the same agent over the Capstone course materials)
+
+The example ships with a second knowledge base, `kb-capstone/` — 16 articles written from the course syllabus, the Dec 13 deck, the Instructor Reference and the Capstone Notes PDF — and a `capstone` profile that renames the assistant, widens its scope and uses the ticket categories `course` and `project`. Questions it cannot answer (the submission deadline date, pairs, the pass mark…) become a "question for the instructor" ticket after confirmation.
+
+```bash
+# .env: SMARTDESK_PROFILE=capstone  TICKETS_BACKEND=file   (plus your model key)
+npm run tickets-web     # local ticket board at http://localhost:3344 — seeded with one open question in data/tickets.json
+npm run chat            # in a second terminal: "Which Python version should I use?"  "Can I work in a pair?"  "Any update on my question?"
+```
+
+The board and the agent share `data/tickets.json`: a ticket the agent files appears on the board; a reply you type on the board shows up when the learner asks for an update. Profiles live in `profiles/*.json`; add one to point the agent at any other folder of markdown articles.
+
 ## Repository map
 | Path | What |
 |---|---|
@@ -39,6 +51,8 @@ No GitHub repo or token yet: `TICKETS_BACKEND=file npm run chat` keeps tickets i
 | `docs/EVALUATION.md` | 25-item labelled eval set, metrics, results table |
 | `docs/DEMO_SCRIPT.md` | Six-minute demo with the failure shown on purpose |
 | `kb/` | Knowledge base articles (markdown + front matter) and the list of deliberate gaps |
+| `kb-capstone/`, `profiles/` | Second knowledge base (the Capstone course) and the profile files that switch the assistant's domain |
+| `data/tickets.json` | Local ticket store for `TICKETS_BACKEND=file` and the ticket board (`npm run tickets-web`); seeded with one question |
 | `mcp-server/` | MCP server: `search_kb`, `get_article`, `list_categories`, `create_ticket`, `list_tickets`, `get_ticket` |
 | `app/` | LangGraph.js agent: classify → answer / escalate (HITL) / status; LLM factory (Anthropic default, Azure OpenAI alternative) |
 | `eval/` | Eval runner |

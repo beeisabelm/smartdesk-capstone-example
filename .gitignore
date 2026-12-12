@@ -4,4 +4,3 @@ dist/
 *.log
 eval/results.md
 .DS_Store
-data/tickets.json

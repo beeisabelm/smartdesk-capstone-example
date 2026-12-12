@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { Command } from "@langchain/langgraph";
 import { HumanMessage } from "@langchain/core/messages";
 import { makeLlm } from "./llm.js";
+import { profile } from "./profile.js";
 import { createMcpClient } from "./mcpClient.js";
 import { makeTools } from "./tools.js";
 import { buildGraph } from "./graph.js";
@@ -18,7 +19,7 @@ async function main() {
   try {
     const graph = buildGraph(llm, makeTools(mcp));
     let thread = randomUUID();
-    console.log("SmartDesk AI — Nimbus Works help desk. Type /new to start over, /quit to exit.\n");
+    console.log(`${profile.banner} Type /new to start over, /quit to exit.\n`);
     while (true) {
       const text = (await rl.question("you> ")).trim();
       if (!text) continue;
