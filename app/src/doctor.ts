@@ -32,6 +32,9 @@ async function main() {
       if (!r.ok) bad(`GitHub repo ${repo}: ${r.status} (token valid? repo exists?)`);
       else { const j: any = await r.json(); ok(`GitHub repo ${repo} reachable (issues ${j.has_issues ? "enabled" : "DISABLED — enable in repo settings"})`); if (!j.permissions?.push && !j.permissions?.admin) bad("Token appears read-only; it needs Issues: read & write (fine-grained PAT) or repo scope (classic)."); else ok("Token has write access"); }
     }
+  } else if (backend === "file") {
+    const f = process.env.TICKETS_FILE ?? "./data/tickets.json";
+    ok(`Tickets backend = file (local JSON at ${f}; no GitHub needed — graded as a mock, use github for full marks)`);
   } else ok(`Tickets backend = memory (offline)`);
 
   const mcp = await createMcpClient();

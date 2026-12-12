@@ -28,7 +28,7 @@ cp .env.example .env            # fill OPENAI_API_KEY (or ANTHROPIC_API_KEY), TI
 npm run doctor                  # checks the model, the token's scopes on TICKETS_REPO, and the KB index
 npm run chat                    # REPL; try "How many sick days do I get?" then "Is there parking at the Austin office?"
 ```
-Offline / no GitHub token: `TICKETS_BACKEND=memory npm run chat`. Your own documents: point `KB_DIR` at any folder of markdown files with the same front matter (see `kb/README.md`).
+No GitHub repo or token yet: `TICKETS_BACKEND=file npm run chat` keeps tickets in `./data/tickets.json` (survives restarts; `status` works across runs). `TICKETS_BACKEND=memory` is the in-process variant the tests use. Both count as a mock for grading — the GitHub backend is the real integration. Your own documents: point `KB_DIR` at any folder of markdown files with the same front matter (see `kb/README.md`).
 
 ## Repository map
 | Path | What |
