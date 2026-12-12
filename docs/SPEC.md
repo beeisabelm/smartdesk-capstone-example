@@ -43,17 +43,17 @@ IDs: **KB** knowledge base & retrieval · **ANS** answering · **ESC** escalatio
 | KB-1 | The KB contains ≥30 entries across IT, HR, onboarding and payroll for Nimbus Works (this example ships 15 and lists the remaining topics in `kb/README.md`). | `kb/` file count; categories present | A.1 |
 | KB-2 | Articles are chunked by heading; each chunk carries `title`, `category`, `path`, `heading`. | Unit test on the loader | A.2 |
 | KB-3 | At least one retrieval strategy (sparse keyword scoring in this example; dense/hybrid is the upgrade path in ADR-0002). | `search_kb` returns the expected article for 20 labelled queries (EVALUATION.md) | A.3 |
-| KB-4 | The KB has ≥4 deliberately missing topics (parking, monitor hardware faults, gym membership, visa sponsorship). | Those queries must escalate in the eval set | A.5 |
+| KB-4 | The KB has ≥4 deliberately missing topics (parking, monitor hardware faults, gym membership, visa sponsorship). | Those queries must escalate in the eval set | A.1 (KB quality: "deliberate gaps", brief §3.4) |
 | ANS-1 | Answers use only retrieved chunks and cite the article title. | Eval set: 0 hallucinated facts on the "answerable" subset | A.4 |
 | ANS-2 | If retrieval confidence is below threshold **or** the model's self-check says the context is insufficient, the agent says it doesn't know and offers a ticket. | Eval set: ≥90% of "unanswerable" queries escalate | A.5 |
 | ESC-1 | Before creating a ticket the agent collects: employee email (mandatory), issue summary (mandatory), description (mandatory, summarised from the conversation), category IT/HR (inferred), priority (optional). | Scripted conversation test | B.2 |
 | ESC-2 | The agent shows a summary and asks for explicit confirmation; nothing is created on "no". | Scripted test: "no" → no issue created | B.3 |
-| TKT-1 | On "yes", a GitHub Issue is created with labels `helpdesk`, `it`/`hr`, the email in the body, and the agent returns the issue number and URL. | Integration test against a sandbox repo (or the in-memory backend in CI) | B.1, B.4 |
-| STS-1 | "What's the status of my ticket?" asks for the email if unknown, lists that employee's tickets with state and latest comment, and lets them pick one. | Scripted test with 0, 1 and 3 tickets | C.1–C.3 |
+| TKT-1 | On "yes", a GitHub Issue is created with labels `helpdesk`, `it`/`hr`, the email in the body, and the agent returns the issue number and URL. | **A real issue created in a real repo, shown in the demo video.** Unit tests use the in-memory backend, which the brief's FAQ 7 says earns *partial* marks only — the memory backend is a test double, not a submission. | B.1 (full marks need the live integration), B.4 |
+| STS-1 | "What's the status of my ticket?" asks for the email if unknown, lists that employee's tickets with state and latest comment, and lets them pick one by id (`#42` / `MEM-1`) for details. | Scripted test with 0, 1 and 3 tickets, plus selection by id | C.1–C.3 |
 | CNV-1 | Intent routing: answer / escalate / status / small-talk / out-of-scope, with graceful handling of each. | Routing eval: ≥95% on 25 labelled utterances | D.1, D.3 |
 | CNV-2 | Multi-turn: the email given in turn 2 is reused in turn 6. | Scripted test | D.2 |
 | OPS-1 | All secrets via environment variables; `.env.example` lists them; none in the repo. | `git grep` in CI | F.3 |
-| OPS-2 | External failures (GitHub API down, model 429/5xx) produce a polite message and a retry; the process never crashes. | Fault-injection test with the memory backend throwing | F.1, F.2 |
+| OPS-2 | External failures (GitHub API down, model 429/5xx after SDK retries) produce a polite message and a safe fallback (keyword routing, best-article link, summary-to-email); the process never crashes. | Fault-injection tests: memory backend throwing; model stub throwing on classify/answer | F.1, F.2 |
 | OPS-3 | README runs from a clean clone in ≤5 commands; architecture diagram included. | Fresh-clone check | E.2, E.3 |
 
 ## 5. Non-functional requirements
@@ -63,7 +63,7 @@ IDs: **KB** knowledge base & retrieval · **ANS** answering · **ESC** escalatio
 | Latency | p50 ≤ 4 s for an answer; ≤ 8 s for ticket creation | One LLM call + one tool call per turn |
 | Cost | ≤ $0.02 per conversation turn on Claude Sonnet | Short context: top-3 chunks, not the whole KB |
 | Grounding | 0 fabricated policy facts in the eval set | A wrong leave balance is worse than "I don't know" |
-| Privacy | The LLM never sees secrets; the employee email is stored only in the ticket | Minimum data principle |
+| Privacy | The model never sees secrets or the KB path. The employee email is sent to the model only inside the ticket-drafting prompt (recent messages), stored in the GitHub issue body, and nowhere else; no local user database. Retention = the ticketing system's retention. | Minimum data principle; say this out loud in the demo |
 | Reproducibility | `npm ci && npm test` passes offline (memory ticket backend, no LLM in unit tests) | Reviewers must be able to run it |
 
 ## 6. Interfaces
@@ -88,11 +88,16 @@ IDs: **KB** knowledge base & retrieval · **ANS** answering · **ESC** escalatio
 
 ## 9. What a student must add to turn this example into a full submission
 
-1. Grow the KB to 30–50 entries (keep the gaps).
-2. Add dense or hybrid retrieval and show the improvement on the eval set (bonus).
-3. Add a web UI (Gradio/Streamlit in Python, or a small Express + HTML page here) — bonus.
-4. Run the eval set through LangSmith or a custom script and report the numbers (bonus).
-5. A 3–5 minute demo video covering all three flows.
+A strict grading of this example against the marking scheme lands around **65–70/100** — a fair floor, not a ceiling. The gap is concrete:
+
+1. **KB to 30–50 entries** (A.1 — the brief's minimum is 30; this ships 15). Keep the gaps.
+2. **A live ticket in a real tracker, shown in the demo video** (B.1). The memory backend is a test double; mocks earn partial marks (brief FAQ 7).
+3. **Multi-ticket disambiguation beyond "say the id"** (C.2): e.g. numbered choices, or disambiguate by title.
+4. **Run the live eval** (`npm run eval -- --live`) and fill routing accuracy, the model-gate cases and grounding (A.4, A.5, D.1) — the offline eval only covers retrieval and gate 1. Add a **held-out set** written after tuning.
+5. **Measure cost and latency per path** (SPEC §5 targets) — token usage from the model callbacks; put the table in EVALUATION.md.
+6. **Richer out-of-scope / ambiguous handling** (D.3): clarifying questions, not only a canned refusal.
+7. **A 3–5 minute demo video** covering all three flows (deliverable 4 in the brief).
+8. Bonus items: hybrid retrieval with a measured gain, a web UI, LangSmith/Ragas evaluation, caching, cross-session memory.
 
 ## 10. Traceability
 

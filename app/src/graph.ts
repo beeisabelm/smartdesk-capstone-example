@@ -27,6 +27,7 @@ export const AgentState = Annotation.Root({
   retrieved: Annotation<Hit[]>({ reducer: (_a, b) => b, default: () => [] }),
   confidence: Annotation<number>({ reducer: (_a, b) => b, default: () => 0 }),
   sufficient: Annotation<boolean | undefined>(),
+  awaiting: Annotation<"email_for_ticket" | "email_for_status" | undefined>(),
   trace: Annotation<string[]>({ reducer: (a, b) => a.concat(b), default: () => [] }), // audit log per turn
 });
 type S = typeof AgentState.State;
@@ -46,10 +47,16 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
     const em = text.match(EMAIL_RE)?.[0];
     if (em && text.trim().split(/\s+/).length <= 4) return { intent: "provide_email", email: em.toLowerCase(), trace: [`classify: provide_email (regex)`] };
     // TODO(student): tune this prompt; consider few-shot examples from docs/EVALUATION.md.
-    const out = await llm.withStructuredOutput(ClassifyOut, { name: "classify" }).invoke([
+    let out: z.infer<typeof ClassifyOut>;
+    try { out = (await llm.withStructuredOutput(ClassifyOut, { name: "classify" }).invoke([
       new SystemMessage("You route messages for an IT/HR help-desk agent at Nimbus Works. Intents: question (an IT/HR/onboarding/payroll question), ticket_status (asks about an existing ticket), greeting (hello/thanks/small talk), out_of_scope (unrelated: weather, sports, personal advice), provide_email (the message is mainly an email address), confirm_yes / confirm_no (answering a yes/no confirmation). If an email address appears anywhere, extract it."),
       ...s.messages.slice(-6),
-    ]);
+    ])) as z.infer<typeof ClassifyOut>; } catch (e: any) {
+      // F.2: the model is down after the SDK's own retries — degrade to a keyword router rather than crash.
+      const t = text.toLowerCase();
+      const intent: Intent = /ticket|status|update/.test(t) ? "ticket_status" : /^(hi|hello|hey|thanks)/.test(t) ? "greeting" : "question";
+      return { intent, trace: [`classify: model unavailable (${e?.message ?? e}) → keyword fallback ${intent}`] };
+    }
     return { intent: out.intent, email: out.email?.toLowerCase() ?? s.email, trace: [`classify: ${out.intent}`] };
   }
 
@@ -63,10 +70,14 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
     if (confidence < threshold) return { retrieved: hits, confidence, sufficient: false, trace: [...trace, "gate1: escalate"] };
     const context = hits.map((h, i) => `[${i + 1}] ${h.title} › ${h.heading || "intro"}\n${h.snippet}`).join("\n\n");
     // TODO(student): decide whether to fetch the full article for the top hit (get_article) when snippets are short.
-    const out = await llm.withStructuredOutput(AnswerOut, { name: "answer" }).invoke([
+    let out: z.infer<typeof AnswerOut>;
+    try { out = (await llm.withStructuredOutput(AnswerOut, { name: "answer" }).invoke([
       new SystemMessage("You are SmartDesk, the Nimbus Works IT/HR help-desk assistant. Answer ONLY from the context. Quote numbers exactly. If the context does not cover the specific question (e.g. it covers sick leave but the user asks about paternity leave), set sufficient=false and leave answer empty. Be concise and friendly."),
       new HumanMessage(`Question: ${q}\n\nContext:\n${context}`),
-    ]);
+    ])) as z.infer<typeof AnswerOut>; } catch (e: any) {
+      // F.2: model unavailable → hand the employee the best article link instead of an error page.
+      return { retrieved: hits, confidence, sufficient: true, trace: [...trace, `answer: model unavailable (${e?.message ?? e}) → article fallback`], messages: [new AIMessage(`I'm having trouble reaching my language model right now. The most relevant article is **${hits[0].title}** (${hits[0].path}) — please try again in a minute.`)] };
+    }
     if (!out.sufficient) return { retrieved: hits, confidence, sufficient: false, trace: [...trace, "gate2: model says insufficient → escalate"] };
     return { retrieved: hits, confidence, sufficient: true, trace: [...trace, "gate2: sufficient"], messages: [new AIMessage(`${out.answer}\n\n_Source: ${out.source || hits[0].title}_`)] };
   }
@@ -79,9 +90,9 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
       ...s.messages.slice(-8),
     ])) as PendingTicket;
     if (!s.email) {
-      return { pendingTicket: draft, trace: ["escalate: need email"], messages: [new AIMessage(`I don't have a guide for that, so I can file a ${draft.category.toUpperCase()} ticket for you. What's your work email?`)] };
+      return { pendingTicket: draft, awaiting: "email_for_ticket", trace: ["escalate: need email"], messages: [new AIMessage(`I don't have a guide for that, so I can file a ${draft.category.toUpperCase()} ticket for you. What's your work email?`)] };
     }
-    return { pendingTicket: draft, trace: ["escalate: draft ready"] };
+    return { pendingTicket: draft, awaiting: undefined, trace: ["escalate: draft ready"] };
   }
 
   // ---- confirm: human-in-the-loop pause, then create ----------------------------------------------
@@ -105,12 +116,19 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
 
   // ---- status ---------------------------------------------------------------------------------
   async function status(s: S): Promise<Partial<S>> {
-    if (!s.email) return { trace: ["status: need email"], messages: [new AIMessage("Sure — what's your work email so I can look up your tickets?")] };
+    if (!s.email) return { awaiting: "email_for_status", trace: ["status: need email"], messages: [new AIMessage("Sure — what's your work email so I can look up your tickets?")] };
     try {
+      // C.2: if the employee named a ticket id, show that one in detail.
+      const id = lastHuman(s).match(/#\d+|MEM-\d+/i)?.[0];
+      if (id) {
+        const t = await tools.getTicket(id.toUpperCase().replace(/^#/, "#"));
+        if (!t) return { trace: [`get_ticket: ${id} not found`], messages: [new AIMessage(`I couldn't find ticket ${id}. Say "my tickets" to see the list.`)] };
+        return { awaiting: undefined, trace: [`get_ticket: ${t.id}`], messages: [new AIMessage(`${t.id} ${t.summary} — ${t.state === "open" ? "Open / in progress" : "Closed"} (${t.category.toUpperCase()}${t.priority ? `, ${t.priority}` : ""}, opened ${t.createdAt.slice(0, 10)})${t.lastComment ? `\nHelp desk: "${t.lastComment}"` : "\nNo comments from the help desk yet."}`)] };
+      }
       const ts = await tools.listTickets(s.email);
       if (!ts.length) return { trace: ["list_tickets: 0"], messages: [new AIMessage(`I couldn't find any tickets for ${s.email}. Want me to file one?`)] };
       const lines = ts.map((t) => `  • ${t.id} ${t.summary} — ${t.state === "open" ? "Open / in progress" : "Closed"}${t.lastComment ? `\n    Help desk: "${t.lastComment}"` : ""}`);
-      return { trace: [`list_tickets: ${ts.length}`], messages: [new AIMessage(`${ts.length === 1 ? "I found one ticket" : `I found ${ts.length} tickets`}:\n${lines.join("\n")}\n${ts.length > 1 ? "Which one would you like details on?" : "Anything else?"}`)] };
+      return { awaiting: undefined, trace: [`list_tickets: ${ts.length}`], messages: [new AIMessage(`${ts.length === 1 ? "I found one ticket" : `I found ${ts.length} tickets`}:\n${lines.join("\n")}\n${ts.length > 1 ? "Which one would you like details on? (say the ticket id)" : "Anything else?"}`)] };
     } catch (e: any) {
       return { trace: [`list_tickets failed: ${e.kind ?? "unknown"}`], messages: [new AIMessage(`I couldn't reach the ticketing system right now (${e.message}). Please try again in a few minutes.`)] };
     }
@@ -124,11 +142,11 @@ export function buildGraph(llm: BaseChatModel, tools: Tools, opts: { threshold?:
     return { trace: [`smalltalk: ${s.intent}`], messages: [new AIMessage(msg)] };
   }
 
-  // After an email arrives, continue whatever was pending (ticket draft or status check).
+  // After an email arrives, continue whatever was pending — tracked in state, not inferred from message text.
   function afterEmail(s: S): "escalate" | "status" | "smalltalk" {
-    if (s.pendingTicket) return "escalate";
-    const prev = [...s.messages].reverse().find((m) => m._getType() === "ai")?.content?.toString() ?? "";
-    return /look up your tickets/i.test(prev) ? "status" : "smalltalk";
+    if (s.awaiting === "email_for_ticket" || s.pendingTicket) return "escalate";
+    if (s.awaiting === "email_for_status") return "status";
+    return "smalltalk";
   }
 
   const g = new StateGraph(AgentState)

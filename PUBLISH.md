@@ -12,6 +12,6 @@
 5. Locally: `cp .env.example .env`, fill `ANTHROPIC_API_KEY`, `TICKETS_REPO=<you>/smartdesk-tickets`, `GITHUB_TOKEN`, then `npm ci && npm run doctor && npm run chat`.
 6. Before the Dec 20 demo: add one comment to a test issue so the status flow has something to show; re-run `npm run eval` and paste the table into `docs/EVALUATION.md` §4.
 
-What was verified before publishing (Dec 12, 2026): `npm ci`, `npm run build`, `npm --prefix app run typecheck`, `npm test` (16 tests, offline) and `npm run eval` all pass in a clean environment. The live model path (`npm run chat`, `npm run doctor`) was **not** executed — it needs your Anthropic key; run it once before class.
+What was verified before publishing (Dec 12, 2026): `npm ci`, `npm run build`, `npm --prefix app run typecheck`, `npm test` (17 tests, offline) and `npm run eval` all pass in a clean environment. The live model path (`npm run chat`, `npm run doctor`) was **not** executed — it needs your Anthropic key; run it once before class.
 
 Nothing in this repo comes from a private repository: the structure follows the public patterns of the course's `langgraph-mcp-simple` scaffold (npm workspaces, stdio MCP server, clamped tool inputs, env-overridable config, fail-fast on missing keys, auditable tool calls), rewritten for this domain.

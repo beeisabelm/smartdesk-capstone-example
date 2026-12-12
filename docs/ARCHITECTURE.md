@@ -181,6 +181,16 @@ flowchart TB
 | MCP server crashes | Agent process exits non-zero with the server's stderr; the CLI prints how to restart |
 | Empty retrieval | Treated as confidence 0 → escalation path |
 
-## 10. Observability
+## 10. Observability — and how we would know it is wrong in production
 
 Every turn logs: intent, top-3 chunk ids and scores, confidence, self-check verdict, tool calls with arguments (never with secrets), latency, token usage. `LANGSMITH_TRACING=true` enables LangSmith tracing with no code change (bonus item).
+
+The eval set is a pre-launch check; it does not tell you the system is drifting after launch. The production signals this design is prepared for (not implemented in the MVP):
+
+| Signal | Source | What it catches |
+|---|---|---|
+| Thumbs-down on an answer | one extra CLI/UI prompt after each answer | unfaithful or unhelpful answers (prompt / retrieval class) |
+| Escalation rate per week | the trace log | KB gaps appearing (new policies, reorganisations) or τ drift |
+| "Answered but then a ticket was filed anyway within 24 h" | join of trace log and ticket backend | confidently wrong answers — the costliest failure |
+| Weekly sample of 20 conversations, human-graded against EVALUATION §6 classes | help-desk lead | everything the metrics miss |
+| Re-run the eval set on every KB commit and model change | CI | regressions from content or model updates |
