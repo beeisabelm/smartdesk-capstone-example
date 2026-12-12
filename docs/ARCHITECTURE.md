@@ -1,0 +1,186 @@
+# SmartDesk AI — Architecture
+
+Pattern **C: RAG + read/write tools + human-in-the-loop**. One agent, grounded in a knowledge base, that knows when it doesn't know, escalates to a real ticketing system only after a human confirms, and reads ticket status back. Everything external is reached through one MCP server so the agent never holds a credential or a file path.
+
+Diagrams are Mermaid; rendered copies are in `docs/diagrams/`.
+
+## 1. System context (C4 level 1)
+
+```mermaid
+C4Context
+  title SmartDesk AI — system context
+  Person(emp, "Employee", "Asks IT/HR questions, files and tracks tickets")
+  Person(agent, "Help-desk agent", "Works tickets in GitHub Issues")
+  System(sd, "SmartDesk AI", "Conversational help-desk agent (CLI)")
+  System_Ext(llm, "Anthropic API", "Claude Sonnet: routing, answers, self-check, summaries")
+  System_Ext(gh, "GitHub Issues", "Ticketing platform (one repo)")
+  Rel(emp, sd, "chats with")
+  Rel(sd, llm, "prompts with retrieved chunks", "HTTPS")
+  Rel(sd, gh, "creates / lists issues", "REST, PAT")
+  Rel(agent, gh, "resolves tickets, comments")
+```
+
+## 2. Containers (C4 level 2)
+
+```mermaid
+flowchart LR
+  subgraph user[Employee's machine]
+    CLI["CLI / REPL<br/>app/src/cli.ts"]
+  end
+  subgraph app["app — LangGraph.js agent process"]
+    G["StateGraph<br/>classify → answer | escalate | status"]
+    LLMF["LLM factory<br/>Anthropic (default) or Azure OpenAI"]
+    CK["Checkpointer (MemorySaver)<br/>per-thread state: email, pending ticket"]
+    MC["MCP client (stdio)"]
+  end
+  subgraph mcp["helpdesk-mcp-server — child process, stdio"]
+    T1["search_kb · get_article · list_categories"]
+    T2["create_ticket · list_tickets · get_ticket"]
+    KB[("kb/*.md<br/>chunked + indexed at start")]
+    TB["Ticket backend<br/>github | memory"]
+  end
+  LLM[("Anthropic API")]
+  GH[("GitHub Issues REST")]
+  CLI --> G
+  G --> LLMF --> LLM
+  G --> CK
+  G --> MC --> T1 --> KB
+  MC --> T2 --> TB --> GH
+  classDef ext fill:#f3f6fa,stroke:#5b6470
+  class LLM,GH ext
+```
+
+Why two processes: the MCP server is the only component that holds the GitHub token and the KB path. The agent process holds only the model key. Swapping GitHub for Jira means changing one backend file in the server, not the agent (ADR-0004).
+
+## 3. The agent graph
+
+```mermaid
+stateDiagram-v2
+  [*] --> classify
+  classify --> answer: intent = question
+  classify --> status: intent = ticket_status
+  classify --> smalltalk: intent = greeting / out_of_scope
+  answer --> respond: confidence ≥ τ and self-check OK
+  answer --> escalate: low confidence or self-check says insufficient
+  escalate --> respond: email missing → ask for it (draft checkpointed)
+  escalate --> confirm: draft + email present
+  confirm --> respond: interrupt() → human says no
+  confirm --> create_ticket: interrupt() → human says yes
+  create_ticket --> respond
+  status --> collect_email: email unknown
+  collect_email --> status
+  status --> respond
+  smalltalk --> respond
+  respond --> [*]
+```
+
+State (`AgentState`): `messages`, `intent`, `email?`, `pendingTicket?` (summary, description, category, priority), `retrieved[]` (chunk ids + scores), `confidence`, `sufficient`, `trace[]`. The checkpointer persists state per `thread_id`, so `email` survives across turns (CNV-2) and `pendingTicket` survives the human-in-the-loop pause. `escalate` (drafts) and `confirm` (interrupts) are separate nodes on purpose: the checkpoint taken before `interrupt()` already contains the draft, so resuming never re-calls the model.
+
+## 4. Sequence: answer from the knowledge base (ANS-1)
+
+```mermaid
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant L as Claude
+  E->>A: "How do I reset my password?"
+  A->>L: classify(intent)
+  L-->>A: question
+  A->>M: search_kb(query, limit=3)
+  M-->>A: 3 chunks with scores
+  A->>A: confidence = f(top score, gap to #2)
+  A->>L: answer(question, chunks) + self-check {sufficient: bool}
+  L-->>A: answer text, sufficient=true
+  A-->>E: answer + "Source: IT › Password reset"
+```
+
+## 5. Sequence: escalation with a human-in-the-loop pause (ESC-1, ESC-2, TKT-1)
+
+```mermaid
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant G as GitHub Issues
+  E->>A: "My monitor flickers"
+  A->>M: search_kb("monitor flickers")
+  M-->>A: low scores (deliberate KB gap)
+  A-->>E: "I don't have a guide for this. I can file an IT ticket — what's your email?"
+  E->>A: "jane@nimbusworks.example"
+  A->>A: pendingTicket = {summary, description, category=IT}
+  A-->>E: "Here's the ticket I'll create: … Shall I go ahead?"
+  Note over A: interrupt() — graph pauses, state checkpointed
+  E->>A: "yes"
+  Note over A: resume with Command(resume="yes")
+  A->>M: create_ticket(pendingTicket, email)
+  M->>G: POST /repos/{repo}/issues (labels helpdesk, it)
+  G-->>M: #42, html_url
+  M-->>A: {number: 42, url}
+  A-->>E: "Done — ticket #42: <url>. Ask me for updates any time."
+```
+
+## 6. Sequence: status check (STS-1)
+
+```mermaid
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant G as GitHub Issues
+  E->>A: "Any update on my ticket?"
+  A->>A: email known from state? yes
+  A->>M: list_tickets(email)
+  M->>G: GET /issues?labels=helpdesk&state=all
+  G-->>M: issues, filtered by "Employee: email" line
+  M-->>A: [{#42, open, last comment}]
+  A-->>E: "One open ticket: #42 Monitor flickering — In progress. IT: 'replacement ordered, Thursday'."
+```
+
+## 7. Trust boundaries and data flow
+
+```mermaid
+flowchart TB
+  subgraph tb1["Boundary 1: agent process (holds ANTHROPIC_API_KEY only)"]
+    graph1["graph + prompts"]
+  end
+  subgraph tb2["Boundary 2: MCP server (holds GITHUB_TOKEN, reads kb/)"]
+    tools["tools with clamped inputs"]
+  end
+  subgraph ext["External"]
+    claude["Anthropic API"]
+    github["GitHub"]
+  end
+  graph1 -- "chunks + question (no secrets, no PII beyond what the employee typed)" --> claude
+  graph1 -- "tool calls over stdio" --> tools
+  tools -- "issue create/list" --> github
+```
+
+- The model never sees the GitHub token, the repo path or the KB directory.
+- Tool inputs are validated and clamped server-side (`limit` ≤ 10, email syntax checked) — the agent is a client and clients are untrusted (base-repo lesson #3).
+- The employee's email is stored in the issue body, nowhere else; no local user database.
+- Prompt-injection surface: KB articles are trusted content (repo-controlled); employee utterances are untrusted and are never executed as instructions by tools.
+
+## 8. Key design decisions (see `docs/adr/`)
+
+| ADR | Decision | One-line why |
+|---|---|---|
+| 0001 | TypeScript, LangGraph.js StateGraph (hand-built, not `createReactAgent`), MCP for all external access | Reuses the course's MCP scaffold; prebuilt ReAct helpers are deprecated upstream; a hand-built graph makes the HITL pause explicit |
+| 0002 | Sparse keyword scoring first; dense/hybrid as upgrade | Zero keys, deterministic tests; measured on the eval set before adding complexity |
+| 0003 | Escalation = score threshold AND model self-check | Threshold alone misses paraphrases; self-check alone over-trusts the model |
+| 0004 | GitHub Issues as the ticketing backend, behind an interface with a memory backend | Simplest auth of the allowed platforms; same place as the repo; memory backend keeps tests offline |
+| 0005 | Scaling to 5,000 requests/day — what changes and what it costs | Trade-offs recorded now so the MVP doesn't paint us into a corner |
+
+## 9. Failure handling (OPS-2)
+
+| Failure | Behaviour |
+|---|---|
+| Anthropic 429 / 5xx | SDK retries with backoff (max 6); then "I'm having trouble reaching my model, please try again in a minute" |
+| GitHub 401/403 | Tool returns a typed error; agent says the ticket could not be filed and shows the summary so the employee can email it; `npm run doctor` catches this before the demo |
+| GitHub 5xx / timeout | One retry; then same message as above |
+| MCP server crashes | Agent process exits non-zero with the server's stderr; the CLI prints how to restart |
+| Empty retrieval | Treated as confidence 0 → escalation path |
+
+## 10. Observability
+
+Every turn logs: intent, top-3 chunk ids and scores, confidence, self-check verdict, tool calls with arguments (never with secrets), latency, token usage. `LANGSMITH_TRACING=true` enables LangSmith tracing with no code change (bonus item).

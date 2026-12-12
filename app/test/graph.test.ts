@@ -1,0 +1,89 @@
+// Routing + HITL test with a scripted fake model and the in-memory MCP tools (no network).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { HumanMessage } from "@langchain/core/messages";
+import { Command } from "@langchain/langgraph";
+import { FakeListChatModel } from "@langchain/core/utils/testing";
+import { buildIndex, loadChunks, search, getArticle, listCategories } from "../../mcp-server/src/knowledgeBase.js";
+import { MemoryBackend } from "../../mcp-server/src/tickets.js";
+import { buildGraph } from "../src/graph.js";
+import type { Tools } from "../src/tools.js";
+
+const KB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../kb");
+
+/** A model whose structured outputs are scripted per call (classify → answer/draft). */
+function scriptedLlm(outputs: any[]) {
+  const m = new FakeListChatModel({ responses: outputs.map((o) => JSON.stringify(o)) });
+  (m as any).withStructuredOutput = () => ({ invoke: async () => outputs.shift() });
+  return m as any;
+}
+
+async function localTools(): Promise<{ tools: Tools; backend: MemoryBackend }> {
+  const index = buildIndex(await loadChunks(KB));
+  const backend = new MemoryBackend(false);
+  const tools: Tools = {
+    searchKb: async (q, l) => search(index, q, l),
+    getArticle: async (p) => getArticle(index, p)!,
+    listCategories: async () => listCategories(index),
+    createTicket: async (t) => backend.create({ ...t, priority: t.priority as any }),
+    listTickets: async (e) => backend.listByEmail(e),
+    getTicket: async (id) => backend.get(id),
+  };
+  return { tools, backend };
+}
+
+test("answer path: question with good retrieval → grounded answer with source", async () => {
+  const { tools } = await localTools();
+  const llm = scriptedLlm([{ intent: "question" }, { answer: "You get 8 sick days a year.", sufficient: true, source: "Leave policy" }]);
+  const g = buildGraph(llm, tools, { threshold: 0.45 });
+  const s = await g.invoke({ messages: [new HumanMessage("How many sick days do I get a year?")] }, { configurable: { thread_id: "t1" } });
+  assert.match(String(s.messages.at(-1)!.content), /8 sick days[\s\S]*Source: Leave policy/);
+  assert.ok(s.confidence >= 0.45);
+});
+
+test("escalation path: KB gap → ask email → confirm (interrupt) → no, then yes → ticket created; email remembered for status", async () => {
+  const { tools, backend } = await localTools();
+  const draft = { summary: "Parking at the Austin office", description: "Employee asked whether parking is available at the Austin office", category: "hr" };
+  const llm = scriptedLlm([{ intent: "question" }, draft, { intent: "ticket_status" }]);
+  const g = buildGraph(llm, tools, { threshold: 0.45 });
+  const cfg = { configurable: { thread_id: "t2" } };
+  let s = await g.invoke({ messages: [new HumanMessage("Is there parking at the Austin office?")] }, cfg);
+  assert.match(String(s.messages.at(-1)!.content), /work email/i);            // gate 1 escalated, email requested
+  s = await g.invoke({ messages: [new HumanMessage("jane@nimbusworks.example")] }, cfg); // regex path, no model call
+  const intr = (s as any).__interrupt__?.[0]?.value;
+  assert.equal(intr.kind, "confirm_ticket");
+  assert.match(intr.question, /Parking at the Austin office/);
+  s = await g.invoke(new Command({ resume: "no" }), cfg);
+  assert.match(String(s.messages.at(-1)!.content), /nothing was filed/i);
+  assert.equal((await backend.listByEmail("jane@nimbusworks.example")).length, 0);
+  // Ask again in a fresh thread: the model extracts the email during classify, drafts, then the interrupt fires.
+  const llm2 = scriptedLlm([{ intent: "question", email: "jane@nimbusworks.example" }, draft]);
+  const g2 = buildGraph(llm2, tools, { threshold: 0.35 });
+  const cfg2 = { configurable: { thread_id: "t3" } };
+  s = await g2.invoke({ messages: [new HumanMessage("jane@nimbusworks.example — is there parking at the Austin office?")] }, cfg2);
+  assert.equal((s as any).__interrupt__?.[0]?.value?.kind, "confirm_ticket");
+  s = await g2.invoke(new Command({ resume: "yes" }), cfg2);
+  assert.match(String(s.messages.at(-1)!.content), /Ticket MEM-1 has been created/);
+  // Status check reuses the remembered email (CNV-2) — scripted intent ticket_status.
+  (llm2 as any).withStructuredOutput = () => ({ invoke: async () => ({ intent: "ticket_status" }) });
+  s = await g2.invoke({ messages: [new HumanMessage("Any update on my ticket?")] }, cfg2);
+  assert.match(String(s.messages.at(-1)!.content), /MEM-1 Parking at the Austin office — Open/);
+});
+
+test("model gate: retrieval fine but self-check insufficient → escalation offered", async () => {
+  const { tools } = await localTools();
+  const llm = scriptedLlm([{ intent: "question" }, { answer: "", sufficient: false, source: "" }, { summary: "Paternity leave question", description: "Asked about paternity leave", category: "hr" }]);
+  const g = buildGraph(llm, tools, { threshold: 0.2 });
+  const s = await g.invoke({ messages: [new HumanMessage("How much paternity leave do I get?")] }, { configurable: { thread_id: "t4" } });
+  assert.match(String(s.messages.at(-1)!.content), /HR ticket[\s\S]*work email/i);
+  assert.ok(s.trace.some((t: string) => /gate2: model says insufficient/.test(t)));
+});
+
+test("out-of-scope and greeting are handled without tools other than list_categories", async () => {
+  const { tools } = await localTools();
+  const g = buildGraph(scriptedLlm([{ intent: "out_of_scope" }]), tools);
+  const s = await g.invoke({ messages: [new HumanMessage("What's the weather?")] }, { configurable: { thread_id: "t5" } });
+  assert.match(String(s.messages.at(-1)!.content), /only help with Nimbus Works IT and HR/);
+});

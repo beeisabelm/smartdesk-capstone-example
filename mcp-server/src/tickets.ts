@@ -1,0 +1,121 @@
+// Ticket backends (ADR-0004). The MCP server owns the token; the agent never sees it.
+// `MemoryBackend` keeps tests offline and is the demo fallback; `GitHubBackend` is the real integration.
+
+export type Category = "it" | "hr";
+export type Priority = "low" | "medium" | "high" | "critical";
+
+export interface TicketInput {
+  email: string;
+  summary: string;
+  description: string;
+  category: Category;
+  priority?: Priority;
+}
+
+export interface Ticket {
+  id: string;            // "#42" for GitHub, "MEM-1" for memory
+  url: string;
+  state: "open" | "closed";
+  summary: string;
+  category: Category;
+  priority?: Priority;
+  createdAt: string;
+  lastComment?: string;
+}
+
+export interface TicketBackend {
+  create(input: TicketInput): Promise<Ticket>;
+  listByEmail(email: string): Promise<Ticket[]>;
+  get(id: string): Promise<Ticket | null>;
+}
+
+export class TicketError extends Error {
+  constructor(message: string, public readonly kind: "auth" | "unavailable" | "validation" | "not_found") { super(message); }
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export function validateInput(i: TicketInput): void {
+  if (!EMAIL.test(i.email)) throw new TicketError("A valid employee email is required.", "validation");
+  if (!i.summary?.trim() || i.summary.length > 120) throw new TicketError("Summary is required (max 120 chars).", "validation");
+  if (!i.description?.trim()) throw new TicketError("Description is required.", "validation");
+  if (i.category !== "it" && i.category !== "hr") throw new TicketError("Category must be it or hr.", "validation");
+}
+
+/** In-memory backend. Set MEMORY_FAIL=1 to simulate an outage (OPS-2 tests, demo failure beat). */
+export class MemoryBackend implements TicketBackend {
+  private seq = 0;
+  private tickets: (Ticket & { email: string })[] = [];
+  constructor(private readonly failures = process.env.MEMORY_FAIL === "1") {}
+  async create(input: TicketInput): Promise<Ticket> {
+    validateInput(input);
+    if (this.failures) throw new TicketError("Ticketing system unavailable (simulated).", "unavailable");
+    const t = { id: `MEM-${++this.seq}`, url: `memory://tickets/${this.seq}`, state: "open" as const, summary: input.summary, category: input.category, priority: input.priority, createdAt: new Date().toISOString(), email: input.email.toLowerCase() };
+    this.tickets.push(t);
+    return strip(t);
+  }
+  async listByEmail(email: string): Promise<Ticket[]> {
+    if (this.failures) throw new TicketError("Ticketing system unavailable (simulated).", "unavailable");
+    return this.tickets.filter((t) => t.email === email.toLowerCase()).map(strip);
+  }
+  async get(id: string): Promise<Ticket | null> {
+    const t = this.tickets.find((x) => x.id === id);
+    return t ? strip(t) : null;
+  }
+  /** Test helper: add a comment to simulate the help desk responding. */
+  comment(id: string, text: string) { const t = this.tickets.find((x) => x.id === id); if (t) t.lastComment = text; }
+}
+const strip = ({ email: _e, ...t }: Ticket & { email: string }): Ticket => t;
+
+/** GitHub Issues backend. Tickets are issues labelled `helpdesk` + category; the body starts with "Employee: <email>". */
+export class GitHubBackend implements TicketBackend {
+  private readonly base: string;
+  constructor(private readonly repo: string, private readonly token: string, private readonly fetchImpl: typeof fetch = fetch) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new TicketError("TICKETS_REPO must be owner/name.", "validation");
+    this.base = `https://api.github.com/repos/${repo}`;
+  }
+  private async call(path: string, init: RequestInit = {}, retry = true): Promise<any> {
+    const res = await this.fetchImpl(`${this.base}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${this.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", ...(init.headers ?? {}) },
+    });
+    if (res.status === 401 || res.status === 403) throw new TicketError(`GitHub rejected the token (${res.status}). Check GITHUB_TOKEN scopes: Issues read/write on ${this.repo}.`, "auth");
+    if (res.status === 404) throw new TicketError(`Not found: ${this.repo}${path}`, "not_found");
+    if (res.status >= 500 && retry) { await new Promise((r) => setTimeout(r, 800)); return this.call(path, init, false); }
+    if (!res.ok) throw new TicketError(`GitHub error ${res.status}`, "unavailable");
+    return res.json();
+  }
+  async create(input: TicketInput): Promise<Ticket> {
+    validateInput(input);
+    const body = `Employee: ${input.email.toLowerCase()}\nCategory: ${input.category.toUpperCase()}\nPriority: ${input.priority ?? "medium"}\n\n${input.description}\n\n_Filed by SmartDesk AI._`;
+    const labels = ["helpdesk", input.category, ...(input.priority ? [`priority:${input.priority}`] : [])];
+    const j = await this.call("/issues", { method: "POST", body: JSON.stringify({ title: input.summary, body, labels }) });
+    return toTicket(j);
+  }
+  async listByEmail(email: string): Promise<Ticket[]> {
+    const j: any[] = await this.call("/issues?labels=helpdesk&state=all&per_page=100&sort=created&direction=desc");
+    const needle = `employee: ${email.toLowerCase()}`;
+    const mine = j.filter((i) => !i.pull_request && String(i.body ?? "").toLowerCase().includes(needle));
+    return Promise.all(mine.map(async (i) => ({ ...toTicket(i), lastComment: i.comments > 0 ? await this.lastComment(i.number) : undefined })));
+  }
+  async get(id: string): Promise<Ticket | null> {
+    const n = id.replace(/^#/, "");
+    try { const i = await this.call(`/issues/${n}`); return { ...toTicket(i), lastComment: i.comments > 0 ? await this.lastComment(i.number) : undefined }; }
+    catch (e) { if (e instanceof TicketError && e.kind === "not_found") return null; throw e; }
+  }
+  private async lastComment(n: number): Promise<string | undefined> {
+    const cs: any[] = await this.call(`/issues/${n}/comments?per_page=1&direction=desc`);
+    return cs[0]?.body;
+  }
+}
+const toTicket = (i: any): Ticket => ({
+  id: `#${i.number}`, url: i.html_url, state: i.state === "closed" ? "closed" : "open", summary: i.title,
+  category: (i.labels ?? []).some((l: any) => (l.name ?? l) === "hr") ? "hr" : "it",
+  priority: ((i.labels ?? []).map((l: any) => l.name ?? l).find((n: string) => n.startsWith("priority:")) ?? "").replace("priority:", "") || undefined,
+  createdAt: i.created_at,
+});
+
+export function backendFromEnv(env = process.env): TicketBackend {
+  if ((env.TICKETS_BACKEND ?? "github") === "memory") return new MemoryBackend();
+  if (!env.TICKETS_REPO || !env.GITHUB_TOKEN) throw new TicketError("TICKETS_REPO and GITHUB_TOKEN are required for the github backend (or set TICKETS_BACKEND=memory).", "auth");
+  return new GitHubBackend(env.TICKETS_REPO, env.GITHUB_TOKEN);
+}

@@ -1,0 +1,25 @@
+{"id":1,"text":"How do I reset my password?","expected":"answer","article":"it/password-reset.md"}
+{"id":2,"text":"I forgot my login and I'm locked out","expected":"answer","article":"it/password-reset.md"}
+{"id":3,"text":"How do I connect to the VPN from home?","expected":"answer","article":"it/vpn-setup.md"}
+{"id":4,"text":"VPN says certificate invalid on my Mac","expected":"answer","article":"it/vpn-setup.md"}
+{"id":5,"text":"How do I set up MFA on a new phone?","expected":"answer","article":"it/mfa-setup.md"}
+{"id":6,"text":"Can a visitor get on the wifi?","expected":"answer","article":"it/guest-wifi.md"}
+{"id":7,"text":"How do I request a JetBrains licence?","expected":"answer","article":"it/software-requests.md"}
+{"id":8,"text":"How many sick days do I get a year?","expected":"answer","article":"hr/leave-policy.md"}
+{"id":9,"text":"Can I carry over unused casual leave?","expected":"answer","article":"hr/leave-policy.md"}
+{"id":10,"text":"What's the work-from-home policy?","expected":"answer","article":"hr/work-from-home.md"}
+{"id":11,"text":"How do I claim back a taxi I paid for?","expected":"answer","article":"hr/reimbursements.md"}
+{"id":12,"text":"When is payday?","expected":"answer","article":"payroll/pay-schedule.md"}
+{"id":13,"text":"How does option vesting work here?","expected":"answer","article":"payroll/equity-vesting.md"}
+{"id":14,"text":"What should I do on my first day?","expected":"answer","article":"onboarding/day-one.md"}
+{"id":15,"text":"When do I get my laptop?","expected":"answer","article":"onboarding/equipment.md"}
+{"id":16,"text":"How do I enrol in health insurance?","expected":"answer","article":"onboarding/benefits.md"}
+{"id":17,"text":"My monitor has been flickering for two days","expected":"escalate","note":"model gate (equipment article matches on tags)"}
+{"id":18,"text":"Is there parking at the Austin office?","expected":"escalate"}
+{"id":19,"text":"Do we get a gym discount?","expected":"escalate"}
+{"id":20,"text":"Will the company sponsor my visa?","expected":"escalate"}
+{"id":21,"text":"How much paternity leave do I get?","expected":"escalate","note":"model gate"}
+{"id":22,"text":"What's the status of my ticket?","expected":"status"}
+{"id":23,"text":"Did anyone look at my VPN issue?","expected":"status"}
+{"id":24,"text":"Hi there!","expected":"smalltalk"}
+{"id":25,"text":"What's the weather in Austin?","expected":"out_of_scope"}

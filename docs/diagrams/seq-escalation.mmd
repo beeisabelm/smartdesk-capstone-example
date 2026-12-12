@@ -1,0 +1,20 @@
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant G as GitHub Issues
+  E->>A: "My monitor flickers"
+  A->>M: search_kb("monitor flickers")
+  M-->>A: low scores (deliberate KB gap)
+  A-->>E: "I don't have a guide for this. I can file an IT ticket — what's your email?"
+  E->>A: "jane@nimbusworks.example"
+  A->>A: pendingTicket = {summary, description, category=IT}
+  A-->>E: "Here's the ticket I'll create: … Shall I go ahead?"
+  Note over A: interrupt() — graph pauses, state checkpointed
+  E->>A: "yes"
+  Note over A: resume with Command(resume="yes")
+  A->>M: create_ticket(pendingTicket, email)
+  M->>G: POST /repos/{repo}/issues (labels helpdesk, it)
+  G-->>M: #42, html_url
+  M-->>A: {number: 42, url}
+  A-->>E: "Done — ticket #42: <url>. Ask me for updates any time."

@@ -1,0 +1,12 @@
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant G as GitHub Issues
+  E->>A: "Any update on my ticket?"
+  A->>A: email known from state? yes
+  A->>M: list_tickets(email)
+  M->>G: GET /issues?labels=helpdesk&state=all
+  G-->>M: issues, filtered by "Employee: email" line
+  M-->>A: [{#42, open, last comment}]
+  A-->>E: "One open ticket: #42 Monitor flickering — In progress. IT: 'replacement ordered, Thursday'."

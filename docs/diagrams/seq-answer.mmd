@@ -1,0 +1,14 @@
+sequenceDiagram
+  actor E as Employee
+  participant A as Agent (graph)
+  participant M as MCP server
+  participant L as Claude
+  E->>A: "How do I reset my password?"
+  A->>L: classify(intent)
+  L-->>A: question
+  A->>M: search_kb(query, limit=3)
+  M-->>A: 3 chunks with scores
+  A->>A: confidence = f(top score, gap to #2)
+  A->>L: answer(question, chunks) + self-check {sufficient: bool}
+  L-->>A: answer text, sufficient=true
+  A-->>E: answer + "Source: IT › Password reset"

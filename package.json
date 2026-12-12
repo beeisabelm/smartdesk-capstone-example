@@ -1,0 +1,17 @@
+{
+  "name": "smartdesk-capstone-example",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Example capstone: SmartDesk AI (RAG + tools + human-in-the-loop) — LangGraph.js agent + MCP server, GitHub Issues ticketing",
+  "license": "MIT",
+  "workspaces": ["mcp-server", "app"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "npm --prefix mcp-server run build",
+    "chat": "npm run build && npm --prefix app run chat",
+    "doctor": "npm run build && npm --prefix app run doctor",
+    "eval": "npm run build && npm --prefix app run eval",
+    "test": "npm --prefix mcp-server test && npm --prefix app test",
+    "diagrams": "for f in docs/diagrams/*.mmd; do npx -y @mermaid-js/mermaid-cli -i \"$f\" -o \"${f%.mmd}.svg\"; done"
+  }
+}
