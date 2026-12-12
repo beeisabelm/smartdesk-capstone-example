@@ -12,7 +12,7 @@ C4Context
   Person(emp, "Employee", "Asks IT/HR questions, files and tracks tickets")
   Person(agent, "Help-desk agent", "Works tickets in GitHub Issues")
   System(sd, "SmartDesk AI", "Conversational help-desk agent (CLI)")
-  System_Ext(llm, "Anthropic API", "Claude Sonnet: routing, answers, self-check, summaries")
+  System_Ext(llm, "Model API", "OpenAI gpt-4o-mini (program key) or Claude Sonnet: routing, answers, self-check, summaries")
   System_Ext(gh, "GitHub Issues", "Ticketing platform (one repo)")
   Rel(emp, sd, "chats with")
   Rel(sd, llm, "prompts with retrieved chunks", "HTTPS")
@@ -29,7 +29,7 @@ flowchart LR
   end
   subgraph app["app — LangGraph.js agent process"]
     G["StateGraph<br/>classify → answer | escalate | status"]
-    LLMF["LLM factory<br/>Anthropic (default) or Azure OpenAI"]
+    LLMF["LLM factory<br/>OpenAI (program key) · Anthropic · Azure"]
     CK["Checkpointer (MemorySaver)<br/>per-thread state: email, pending ticket"]
     MC["MCP client (stdio)"]
   end
@@ -39,7 +39,7 @@ flowchart LR
     KB[("kb/*.md<br/>chunked + indexed at start")]
     TB["Ticket backend<br/>github | memory"]
   end
-  LLM[("Anthropic API")]
+  LLM[("Model API")]
   GH[("GitHub Issues REST")]
   CLI --> G
   G --> LLMF --> LLM
@@ -141,7 +141,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-  subgraph tb1["Boundary 1: agent process (holds ANTHROPIC_API_KEY only)"]
+  subgraph tb1["Boundary 1: agent process (holds the model key only)"]
     graph1["graph + prompts"]
   end
   subgraph tb2["Boundary 2: MCP server (holds GITHUB_TOKEN, reads kb/)"]
@@ -175,7 +175,7 @@ flowchart TB
 
 | Failure | Behaviour |
 |---|---|
-| Anthropic 429 / 5xx | SDK retries with backoff (max 6); then "I'm having trouble reaching my model, please try again in a minute" |
+| Model API 429 / 5xx (shared course key rate-limits) | SDK retries with backoff (max 6); then "I'm having trouble reaching my model, please try again in a minute" |
 | GitHub 401/403 | Tool returns a typed error; agent says the ticket could not be filed and shows the summary so the employee can email it; `npm run doctor` catches this before the demo |
 | GitHub 5xx / timeout | One retry; then same message as above |
 | MCP server crashes | Agent process exits non-zero with the server's stderr; the CLI prints how to restart |

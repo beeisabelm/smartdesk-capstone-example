@@ -16,7 +16,7 @@ Two processes: a LangGraph.js agent (`app/`) and a stdio MCP server (`mcp-server
 
 ## Before you run it (10 minutes, once)
 1. **Node 20+** (`node -v`). No Python needed.
-2. **An Anthropic API key** (`ANTHROPIC_API_KEY`) — or set `LLM_PROVIDER=azure` with the Azure OpenAI variables if that is what your program provides.
+2. **A model key.** Students: the program-provided `OPENAI_API_KEY` (already set system-wide from earlier modules? then leave it out of `.env`; the app reads the environment first). It serves `gpt-4o-mini` / `gpt-4o` and the embedding models — no image models — so the default `OPENAI_CHAT_MODEL=gpt-4o-mini` is right. Alternatives: `ANTHROPIC_API_KEY` (Claude Sonnet) or the Azure OpenAI variables. Test a key without pasting it anywhere: `npm run doctor`.
 3. **A repo to receive tickets.** Create an empty GitHub repo (e.g. `smartdesk-tickets`) with Issues enabled. Tickets must not go into this code repo.
 4. **A fine-grained personal access token:** GitHub → Settings → Developer settings → Personal access tokens → Fine-grained → Repository access: *only* the tickets repo → Permissions → **Issues: Read and write**. Copy it into `GITHUB_TOKEN`. (A classic token with `repo` scope also works but is broader than needed.)
 
@@ -24,7 +24,7 @@ Two processes: a LangGraph.js agent (`app/`) and a stdio MCP server (`mcp-server
 ```bash
 git clone <this repo> && cd smartdesk-capstone-example
 npm ci
-cp .env.example .env            # fill ANTHROPIC_API_KEY, TICKETS_REPO=<you>/smartdesk-tickets, GITHUB_TOKEN
+cp .env.example .env            # fill OPENAI_API_KEY (or ANTHROPIC_API_KEY), TICKETS_REPO=<you>/smartdesk-tickets, GITHUB_TOKEN
 npm run doctor                  # checks the model, the token's scopes on TICKETS_REPO, and the KB index
 npm run chat                    # REPL; try "How many sick days do I get?" then "Is there parking at the Austin office?"
 ```
@@ -46,9 +46,11 @@ Offline / no GitHub token: `TICKETS_BACKEND=memory npm run chat`. Your own docum
 ## Configuration
 | Variable | Required | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | yes (default provider) | Claude Sonnet via the Anthropic API |
-| `ANTHROPIC_MODEL` | no | default `claude-sonnet-5-5` — check the models page before a demo |
-| `LLM_PROVIDER` | no | `anthropic` (default) or `azure` |
+| `OPENAI_API_KEY` | one of the three | Program-provided key (students). Read from the system environment first. |
+| `OPENAI_CHAT_MODEL` | no | default `gpt-4o-mini`; the IK key's allowlist is gpt-4o-mini / gpt-4o (retiring Jan 14, 2027 — keep it in config) |
+| `OPENAI_EMBEDDING_MODEL` | no | `text-embedding-3-small`; used only after you add dense/hybrid retrieval |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | one of the three | Claude Sonnet alternative (default model `claude-sonnet-5-5`) |
+| `LLM_PROVIDER` | no | `openai` / `anthropic` / `azure`; auto-detected from the key present |
 | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` | if `azure` | Azure OpenAI alternative |
 | `TICKETS_BACKEND` | no | `github` (default) or `memory` |
 | `TICKETS_REPO` | if github | `owner/name` of the repo that holds tickets |

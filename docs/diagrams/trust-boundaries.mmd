@@ -1,5 +1,5 @@
 flowchart TB
-  subgraph tb1["Boundary 1: agent process (holds ANTHROPIC_API_KEY only)"]
+  subgraph tb1["Boundary 1: agent process (holds the model key only)"]
     graph1["graph + prompts"]
   end
   subgraph tb2["Boundary 2: MCP server (holds GITHUB_TOKEN, reads kb/)"]

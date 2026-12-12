@@ -4,7 +4,7 @@ flowchart LR
   end
   subgraph app["app — LangGraph.js agent process"]
     G["StateGraph<br/>classify → answer | escalate | status"]
-    LLMF["LLM factory<br/>Anthropic (default) or Azure OpenAI"]
+    LLMF["LLM factory<br/>OpenAI (program key) · Anthropic · Azure"]
     CK["Checkpointer (MemorySaver)<br/>per-thread state: email, pending ticket"]
     MC["MCP client (stdio)"]
   end
@@ -14,7 +14,7 @@ flowchart LR
     KB[("kb/*.md<br/>chunked + indexed at start")]
     TB["Ticket backend<br/>github | memory"]
   end
-  LLM[("Anthropic API")]
+  LLM[("Model API")]
   GH[("GitHub Issues REST")]
   CLI --> G
   G --> LLMF --> LLM
