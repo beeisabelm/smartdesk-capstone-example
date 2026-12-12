@@ -9,7 +9,7 @@ The SmartDesk brief is framework-agnostic and allows TypeScript (FAQ 9). The cou
 1. TypeScript, Node 20+, npm workspaces: `mcp-server/` and `app/`.
 2. The agent is a **hand-built `StateGraph`** with explicit nodes (classify, answer, escalate, collect, confirm, create_ticket, status) rather than a prebuilt ReAct loop.
 3. **All** external access (knowledge base files, GitHub Issues) goes through the MCP server. The agent process holds only the model key.
-4. LLM via a small factory: Anthropic Claude Sonnet by default, Azure OpenAI as the alternative, selected by `LLM_PROVIDER`.
+4. LLM via a small factory selected by `LLM_PROVIDER` or auto-detected from the key present: OpenAI (the program-provided key; `gpt-4o-mini` default), Anthropic Claude Sonnet (instructor demo), or Azure OpenAI. Model names live in `.env`, never in code — the course key serves an allowlist and the allowed models change.
 
 ## Alternatives considered
 - **Python + LangGraph** — most course material is Python; rejected only because the instructor's scaffold is TypeScript and the brief allows it. A Python port is a one-day exercise; the architecture is identical.

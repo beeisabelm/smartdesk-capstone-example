@@ -3,7 +3,7 @@ C4Context
   Person(emp, "Employee", "Asks IT/HR questions, files and tracks tickets")
   Person(agent, "Help-desk agent", "Works tickets in GitHub Issues")
   System(sd, "SmartDesk AI", "Conversational help-desk agent (CLI)")
-  System_Ext(llm, "Anthropic API", "Claude Sonnet: routing, answers, self-check, summaries")
+  System_Ext(llm, "Model API", "OpenAI gpt-4o-mini (program key) or Claude Sonnet: routing, answers, self-check, summaries")
   System_Ext(gh, "GitHub Issues", "Ticketing platform (one repo)")
   Rel(emp, sd, "chats with")
   Rel(sd, llm, "prompts with retrieved chunks", "HTTPS")

@@ -2,16 +2,25 @@
 import "dotenv/config";
 import { createMcpClient } from "./mcpClient.js";
 import { makeTools } from "./tools.js";
-import { makeLlm } from "./llm.js";
+import { makeLlm, detectProvider } from "./llm.js";
 
 const ok = (m: string) => console.log(`  ✓ ${m}`);
 const bad = (m: string) => { console.log(`  ✗ ${m}`); process.exitCode = 1; };
 
 async function main() {
   console.log("SmartDesk doctor\n");
-  const provider = process.env.LLM_PROVIDER ?? "anthropic";
-  try { const llm = await makeLlm(); const r = await llm.invoke("Reply with the single word OK."); ok(`LLM (${provider}) responded: ${String(r.content).slice(0, 20)}`); }
-  catch (e: any) { bad(`LLM (${provider}): ${e.message}`); }
+  let provider = "none";
+  try { provider = detectProvider(); } catch (e: any) { bad(e.message); }
+  if (provider !== "none") {
+    try { const llm = await makeLlm(); const r = await llm.invoke("Reply with the single word OK."); ok(`LLM (${provider}, model ${process.env.OPENAI_CHAT_MODEL ?? process.env.ANTHROPIC_MODEL ?? process.env.AZURE_OPENAI_DEPLOYMENT ?? "default"}) responded: ${String(r.content).slice(0, 20)}`); }
+    catch (e: any) {
+      const m = String(e.message ?? e);
+      if (/401|AuthenticationError|invalid_api_key/i.test(m)) bad(`LLM (${provider}): key rejected (401). Program key? Contact IK Ops.`);
+      else if (/model_not_found|does not exist|not allowed|403/i.test(m)) bad(`LLM (${provider}): model not available on this key — the IK key serves gpt-4o-mini / gpt-4o; set OPENAI_CHAT_MODEL accordingly.`);
+      else if (/429|rate limit|quota/i.test(m)) bad(`LLM (${provider}): rate-limited (shared course key) — wait 5–10 minutes and retry; the key has credit.`);
+      else bad(`LLM (${provider}): ${m}`);
+    }
+  }
 
   const backend = process.env.TICKETS_BACKEND ?? "github";
   if (backend === "github") {
