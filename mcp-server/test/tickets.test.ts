@@ -47,3 +47,18 @@ test("GitHubBackend builds the right request and maps the issue; 401 → auth er
   await assert.rejects(denied.create(input), (e: any) => e instanceof TicketError && e.kind === "auth");
   assert.throws(() => new GitHubBackend("not-a-repo", "t"), TicketError);
 });
+
+test("FileBackend persists tickets across instances and supports status + comments", async () => {
+  const os = await import("node:os"); const path = await import("node:path"); const fs = await import("node:fs/promises");
+  const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), "sd-")), "tickets.json");
+  const { FileBackend } = await import("../src/tickets.js");
+  const a = new FileBackend(file);
+  const t = await a.create({ email: "Pat@nimbus.example", summary: "Monitor flickers", description: "Every few minutes", category: "it" });
+  assert.equal(t.id, "LOCAL-1");
+  await a.comment("LOCAL-1", "Replacement cable on its way");
+  const b = new FileBackend(file); // fresh instance = new process
+  const mine = await b.listByEmail("pat@nimbus.example");
+  assert.equal(mine.length, 1); assert.equal(mine[0].lastComment, "Replacement cable on its way");
+  assert.equal(await b.get("LOCAL-9"), null);
+  assert.equal((await b.listByEmail("other@nimbus.example")).length, 0);
+});

@@ -1,5 +1,5 @@
 // Ticket backends (ADR-0004). The MCP server owns the token; the agent never sees it.
-// `MemoryBackend` keeps tests offline and is the demo fallback; `GitHubBackend` is the real integration.
+// `MemoryBackend` keeps tests offline; `FileBackend` persists tickets in a local JSON file (no GitHub needed); `GitHubBackend` is the real integration.
 
 export type Category = "it" | "hr";
 export type Priority = "low" | "medium" | "high" | "critical";
@@ -66,6 +66,42 @@ export class MemoryBackend implements TicketBackend {
 }
 const strip = ({ email: _e, ...t }: Ticket & { email: string }): Ticket => t;
 
+/** Local file backend: tickets persist in a JSON file (default ./data/tickets.json). No network, no token.
+ *  Good for rehearsal and for learners without a GitHub PAT; graded as a mock (partial marks) — the real tracker is GitHubBackend. */
+export class FileBackend implements TicketBackend {
+  constructor(private readonly path = process.env.TICKETS_FILE ?? "./data/tickets.json") {}
+  private async load(): Promise<(Ticket & { email: string })[]> {
+    const fs = await import("node:fs/promises");
+    try { return JSON.parse(await fs.readFile(this.path, "utf8")); } catch (e: any) { if (e?.code === "ENOENT") return []; throw new TicketError(`Cannot read ${this.path}: ${e?.message ?? e}`, "unavailable"); }
+  }
+  private async save(all: (Ticket & { email: string })[]): Promise<void> {
+    const fs = await import("node:fs/promises"); const path = await import("node:path");
+    await fs.mkdir(path.dirname(this.path), { recursive: true });
+    await fs.writeFile(this.path, JSON.stringify(all, null, 2));
+  }
+  async create(input: TicketInput): Promise<Ticket> {
+    validateInput(input);
+    const all = await this.load();
+    const n = all.length + 1;
+    const t = { id: `LOCAL-${n}`, url: `file://${this.path}#${n}`, state: "open" as const, summary: input.summary, category: input.category, priority: input.priority, createdAt: new Date().toISOString(), email: input.email.toLowerCase() };
+    all.push(t); await this.save(all);
+    return strip(t);
+  }
+  async listByEmail(email: string): Promise<Ticket[]> {
+    return (await this.load()).filter((t) => t.email === email.toLowerCase()).map(strip);
+  }
+  async get(id: string): Promise<Ticket | null> {
+    const t = (await this.load()).find((x) => x.id === id);
+    return t ? strip(t) : null;
+  }
+  /** Add a comment to a ticket (simulates the help desk responding): edit the JSON file, or call this from a script. */
+  async comment(id: string, text: string): Promise<void> {
+    const all = await this.load(); const t = all.find((x) => x.id === id);
+    if (!t) throw new TicketError(`No ticket ${id}`, "not_found");
+    t.lastComment = text; await this.save(all);
+  }
+}
+
 /** GitHub Issues backend. Tickets are issues labelled `helpdesk` + category; the body starts with "Employee: <email>". */
 export class GitHubBackend implements TicketBackend {
   private readonly base: string;
@@ -115,7 +151,9 @@ const toTicket = (i: any): Ticket => ({
 });
 
 export function backendFromEnv(env = process.env): TicketBackend {
-  if ((env.TICKETS_BACKEND ?? "github") === "memory") return new MemoryBackend();
-  if (!env.TICKETS_REPO || !env.GITHUB_TOKEN) throw new TicketError("TICKETS_REPO and GITHUB_TOKEN are required for the github backend (or set TICKETS_BACKEND=memory).", "auth");
+  const kind = env.TICKETS_BACKEND ?? "github";
+  if (kind === "memory") return new MemoryBackend();
+  if (kind === "file") return new FileBackend(env.TICKETS_FILE);
+  if (!env.TICKETS_REPO || !env.GITHUB_TOKEN) throw new TicketError("TICKETS_REPO and GITHUB_TOKEN are required for the github backend (or set TICKETS_BACKEND=file for a local JSON file, or memory).", "auth");
   return new GitHubBackend(env.TICKETS_REPO, env.GITHUB_TOKEN);
 }
