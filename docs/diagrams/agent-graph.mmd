@@ -1,0 +1,17 @@
+stateDiagram-v2
+  [*] --> classify
+  classify --> answer: intent = question
+  classify --> status: intent = ticket_status
+  classify --> smalltalk: intent = greeting / out_of_scope
+  answer --> respond: confidence ≥ τ and self-check OK
+  answer --> escalate: low confidence or self-check says insufficient
+  escalate --> respond: email missing → ask for it (draft checkpointed)
+  escalate --> confirm: draft + email present
+  confirm --> respond: interrupt() → human says no
+  confirm --> create_ticket: interrupt() → human says yes
+  create_ticket --> respond
+  status --> collect_email: email unknown
+  collect_email --> status
+  status --> respond
+  smalltalk --> respond
+  respond --> [*]

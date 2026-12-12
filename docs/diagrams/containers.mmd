@@ -1,0 +1,25 @@
+flowchart LR
+  subgraph user[Employee's machine]
+    CLI["CLI / REPL<br/>app/src/cli.ts"]
+  end
+  subgraph app["app — LangGraph.js agent process"]
+    G["StateGraph<br/>classify → answer | escalate | status"]
+    LLMF["LLM factory<br/>Anthropic (default) or Azure OpenAI"]
+    CK["Checkpointer (MemorySaver)<br/>per-thread state: email, pending ticket"]
+    MC["MCP client (stdio)"]
+  end
+  subgraph mcp["helpdesk-mcp-server — child process, stdio"]
+    T1["search_kb · get_article · list_categories"]
+    T2["create_ticket · list_tickets · get_ticket"]
+    KB[("kb/*.md<br/>chunked + indexed at start")]
+    TB["Ticket backend<br/>github | memory"]
+  end
+  LLM[("Anthropic API")]
+  GH[("GitHub Issues REST")]
+  CLI --> G
+  G --> LLMF --> LLM
+  G --> CK
+  G --> MC --> T1 --> KB
+  MC --> T2 --> TB --> GH
+  classDef ext fill:#f3f6fa,stroke:#5b6470
+  class LLM,GH ext
