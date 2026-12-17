@@ -1,17 +1,34 @@
 // Offline evaluation (docs/EVALUATION.md): retrieval hit@1/hit@3 and gate-1 escalation behaviour on the labelled set.
 // `--live` additionally runs the graph (needs a model key) for routing accuracy and the model gate.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { config as loadDotenv } from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildIndex, loadChunks, search } from "../mcp-server/dist/knowledgeBase.js";
 import { computeConfidence, thresholdFromEnv } from "../app/src/confidence.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-type Q = { id: number; text: string; expected: string; article?: string; note?: string };
-const qs: Q[] = readFileSync(path.join(here, "questions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+loadDotenv({ path: path.resolve(here, "..", ".env"), override: false }); // same rule as the app: environment wins over .env
+type Q = { id: number; text: string; expected: string; article?: string; alt?: string[]; note?: string };
+// One labelled set per profile: eval/questions-<profile>.jsonl. SMARTDESK_PROFILE=<name> runs one; "auto" (or a comma list)
+// runs every profile that has a question set and prints a summary table.
+import { existsSync } from "node:fs";
+// Profile selection, Windows-friendly: `npm run eval:all` (--all) · `npm run eval -- --profile capstone` · else SMARTDESK_PROFILE from the env or .env.
+const argv = process.argv.slice(2);
+const flagProfile = argv.includes("--profile") ? argv[argv.indexOf("--profile") + 1] : undefined;
+const spec = (argv.includes("--all") ? "auto" : flagProfile ?? process.env.SMARTDESK_PROFILE ?? "nimbus").trim();
+const allNames = readdirSync(path.resolve(here, "..", "profiles")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+const names = (spec === "auto" ? allNames : spec.split(",").map((s) => s.trim())).filter((n) => existsSync(path.join(here, `questions-${n}.jsonl`)));
+if (!names.length) { console.error(`No eval set for SMARTDESK_PROFILE=${spec} (looked for eval/questions-<profile>.jsonl)`); process.exit(1); }
+const summary: string[] = [];
+for (const name of names) {
+const profile = JSON.parse(readFileSync(path.resolve(here, "..", "profiles", `${name}.json`), "utf8"));
+const kbDir = path.resolve(here, "..", profile.kbDir);
+if (!existsSync(kbDir)) { console.error(`[${name}] knowledge base not found at ${kbDir} — skipped`); continue; }
+const qs: Q[] = readFileSync(path.join(here, `questions-${name}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
-const index = buildIndex(await loadChunks(path.resolve(here, "..", "kb")));
-const tau = thresholdFromEnv();
+const index = buildIndex(await loadChunks(kbDir));
+const tau = profile.threshold ?? thresholdFromEnv();
 let hit1 = 0, hit3 = 0, answerable = 0, escRecall = 0, escTotal = 0, falseEsc = 0;
 const rows: string[] = [];
 for (const q of qs) {
@@ -20,8 +37,9 @@ for (const q of qs) {
   const paths = hits.map((h) => h.path);
   if (q.expected === "answer") {
     answerable++;
-    if (paths[0] === q.article) hit1++;
-    if (paths.includes(q.article!)) hit3++;
+    const accepted = [q.article!, ...(q.alt ?? [])]; // an answer that lives in two articles accepts either
+    if (accepted.includes(paths[0])) hit1++;
+    if (paths.some((p) => accepted.includes(p))) hit3++;
     if (conf < tau) falseEsc++;
   } else if (q.expected === "escalate" && !q.note) {
     escTotal++;
@@ -29,21 +47,24 @@ for (const q of qs) {
   }
   rows.push(`| ${q.id} | ${q.text} | ${q.expected} | ${paths[0] ?? "—"} | ${conf} | ${conf < tau ? "escalate" : "answer"} |`);
 }
-const md = `# Eval results (${new Date().toISOString().slice(0, 10)}, τ=${tau})
+const md = `# Eval results — profile ${name} (${new Date().toISOString().slice(0, 10)}, τ=${tau})
 
 | Metric | Value | Target |
 |---|---|---|
 | Retrieval hit@1 | ${(hit1 / answerable).toFixed(2)} (${hit1}/${answerable}) | ≥ 0.75 |
 | Retrieval hit@3 | ${(hit3 / answerable).toFixed(2)} (${hit3}/${answerable}) | ≥ 0.95 |
-| Escalation recall (gate 1, 3 hard gaps) | ${(escRecall / escTotal).toFixed(2)} (${escRecall}/${escTotal}) | ≥ 0.90 |
+| Escalation recall (gate 1, hard gaps) | ${(escRecall / escTotal).toFixed(2)} (${escRecall}/${escTotal}) | ≥ 0.90 |
 | False escalation rate (gate 1) | ${(falseEsc / answerable).toFixed(2)} (${falseEsc}/${answerable}) | ≤ 0.10 |
 
-Items 17 (monitor flicker) and 21 (paternity leave) are model-gate cases and are only measured with \`--live\`.
+Items with a note are model-gate cases (retrieval finds something adjacent; the model must say "insufficient") and are only measured with \`--live\`.
 
 | # | Utterance | Expected | Top-1 | Confidence | Gate 1 |
 |---|---|---|---|---|---|
 ${rows.join("\n")}
 `;
-writeFileSync(path.join(here, "results.md"), md);
-console.log(md);
-if (process.argv.includes("--live")) console.log("TODO(student): run the graph on items 17–25 for routing accuracy and the model gate; record in docs/EVALUATION.md §4.");
+writeFileSync(path.join(here, `results-${name}.md`), md);
+if (names.length === 1) console.log(md); else console.log(`[${name}] ${qs.length} items → eval/results-${name}.md`);
+summary.push(`| ${name} | ${(hit1 / answerable).toFixed(2)} (${hit1}/${answerable}) | ${(hit3 / answerable).toFixed(2)} | ${escTotal ? (escRecall / escTotal).toFixed(2) + ` (${escRecall}/${escTotal})` : "—"} | ${(falseEsc / answerable).toFixed(2)} |`);
+}
+if (names.length > 1) console.log(`\n| Profile | hit@1 | hit@3 | escalation recall (gate 1) | false escalation |\n|---|---|---|---|---|\n${summary.join("\n")}\n`);
+if (process.argv.includes("--live")) console.log("TODO(student): run the graph on the noted items for routing accuracy and the model gate; record in docs/EVALUATION.md §4.");

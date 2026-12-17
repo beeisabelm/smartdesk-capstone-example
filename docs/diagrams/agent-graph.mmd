@@ -1,5 +1,8 @@
 stateDiagram-v2
-  [*] --> classify
+  [*] --> route
+  route --> classify: one profile, or caller pinned one (/use)
+  route --> classify: several profiles — retrieval vote decisive (clear winner)
+  route --> classify: tie → model picks by scope (profile recorded in state + trace)
   classify --> answer: intent = question
   classify --> status: intent = ticket_status
   classify --> smalltalk: intent = greeting / out_of_scope

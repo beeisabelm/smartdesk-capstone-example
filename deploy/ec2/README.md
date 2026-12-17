@@ -1,0 +1,143 @@
+# SmartDesk on one EC2 instance — tutorial (and the storyboard for the video)
+
+**What you end up with:** `http://<public-ip>/` — the SmartDesk web chat, answering from the knowledge base and filing
+tickets you approve first; `http://<public-ip>/tickets/` — the help-desk board; `http://<public-ip>/ping` — health.
+One instance, one Node process, no containers, no load balancer. The point is to show the shape — a web front talking
+to a LangGraph agent that owns its MCP servers — on the simplest AWS unit there is. (Pattern C in
+`Capstone2027_AWS_Deployment_Patterns.html`; the AgentCore / App Runner paths are the production story.)
+
+Time: ~12 minutes end to end, of which ~5 is waiting for `npm ci`.
+
+```
+browser ──HTTP :80──▶ EC2 instance (Amazon Linux 2023)
+                       └─ systemd: smartdesk.service → node app/dist/server.js
+                            ├─ GET /            web chat (app/public/index.html)
+                            ├─ POST /api/chat   LangGraph graph (route → classify → answer | escalate → confirm | status)
+                            ├─ /tickets/        ticket board (file backend, data/tickets-*.json)
+                            └─ stdio MCP servers, one per profile (knowledge base + tickets)
+                       ──HTTPS──▶ model API (OpenAI / Anthropic key in /opt/smartdesk/.env)
+```
+
+## 0. Before you open the console
+
+1. **The code must be reachable from the instance.** Push this repo to a public GitHub repo (PUBLISH.md steps 1 and 4)
+   and put its URL in `deploy/ec2/user-data.sh` (`REPO_URL=`). A private repo works too if you put a fine-grained
+   read-only token in the URL (`https://<token>@github.com/<you>/<repo>.git`) — but then the token is visible in
+   the instance metadata, so only for a throwaway lab account.
+2. Have your model key ready to paste (the program OpenAI key, or an Anthropic key). It goes on the instance by hand
+   in step 5, **never** in user data.
+3. Lab accounts (the Interview Kickstart CloudLabs one): open **Lab Control Panel → More Details → Policies** and
+   note the allowed region and instance types. Everything below was written for `us-east-1`. CloudShell is blocked
+   on that account, which is why we connect with EC2 Instance Connect instead.
+
+## 1. Launch the instance (EC2 console)
+
+EC2 → **Instances** → **Launch instances**. Fill the wizard top to bottom:
+
+| Section | Set | Why |
+|---|---|---|
+| Name and tags | `smartdesk-demo` | shows in the instance list and the video |
+| Application and OS Images | **Quick Start → Amazon Linux**, AMI = *Amazon Linux 2023* (the default), 64-bit x86 | has `dnf`, Node 22 packages and EC2 Instance Connect preinstalled |
+| Instance type | `t2.xlarge` (what the IK lab prescribes; 4 vCPU, 16 GB — `npm ci` takes ~1 min). Anything down to a micro works; user data adds swap | LangChain + LangGraph install is the heavy part |
+| Key pair (login) | **Proceed without a key pair** | we connect from the browser; Instance Connect pushes a one-time key |
+| Network settings | keep the default VPC/subnet, **Auto-assign public IP: Enable** | the browser-based connect and your users need a public IPv4 |
+| Firewall (security groups) | *Create security group*: ✔ **Allow SSH traffic from Anywhere**, ✔ **Allow HTTP traffic from the internet** | SSH for Instance Connect, HTTP for the chat. (Lock SSH to the EC2 Instance Connect prefix list for anything that lives longer than a demo.) |
+| Configure storage | 8 GiB gp3 (default) | plenty |
+| **Advanced details → User data** | paste the whole of `deploy/ec2/user-data.sh` (edited `REPO_URL`) | installs, builds, starts the service on first boot |
+
+**Launch instance.** Note the instance id, then open it and copy the **Public IPv4 address**.
+
+📸 _screenshot checkpoints for the video:_ the filled Network settings panel (two checkboxes), the User data box with
+the script pasted, the green "Successfully initiated launch" banner, the instance row turning **Running / 2/2 checks**.
+
+## 2. Watch it build (optional, good on camera)
+
+Select the instance → **Connect** → tab **EC2 Instance Connect** → user `ec2-user` → **Connect**. A terminal opens in
+a new browser tab. Then:
+
+```bash
+sudo tail -f /var/log/smartdesk-setup.log      # Ctrl-C when you see "== SmartDesk setup finished"
+```
+
+Five minutes on a t3.small. The last lines show the service running and `/ping` answering `Unhealthy … Model not
+configured` — expected: the key is not there yet.
+
+If **Connect** is greyed out or fails: the instance needs a public IP (step 1) and inbound SSH from the EC2 Instance
+Connect service (the "Allow SSH from Anywhere" box covers it). Full checklist: the AWS page
+[Connect to your Linux instance](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-to-linux-instance.html)
+and [EC2 Instance Connect prerequisites](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-connect-prerequisites.html).
+
+## 3. Open the page before the key is in — it already loads
+
+`http://<public-ip>/` shows the chat with a red dot and *"Model not configured"* in the header. Two things to say on
+camera: the web front, the MCP servers and the knowledge bases are up; only the model call is missing. (If the page
+does not load at all, the HTTP checkbox in step 1 was missed — add an inbound rule for port 80 in the security group;
+no restart needed.)
+
+## 4. Put the key on the instance
+
+In the Instance Connect terminal:
+
+```bash
+nano /opt/smartdesk/.env
+```
+
+Find the `# OPENAI_API_KEY=` line, remove the `#`, paste the key after `=` (or do the same for `ANTHROPIC_API_KEY`).
+Ctrl-O, Enter, Ctrl-X. Then:
+
+```bash
+sudo systemctl restart smartdesk
+curl -s localhost/ping ; echo            # {"status":"Healthy", ...}
+```
+
+Why not user data? Anything in user data can be read by any process on the box with one HTTP call to the metadata
+service (`169.254.169.254`). `.env` is `chmod 600`, owned by `ec2-user`, and never leaves the machine. (Production
+answer: AWS Secrets Manager + an instance role — one slide, not this demo.)
+
+## 5. Demo it
+
+Reload `http://<public-ip>/` — green dot. Run the DEMO_SCRIPT beats in the web UI:
+
+1. *How many sick days do I get a year?* → answer with the **Leave policy** source chip. Tick **Show reasoning**:
+   route → classify → search_kb → confidence → gate2.
+2. *My monitor flickers every few minutes* → "I can file an IT ticket — what's your work email?" → type an email →
+   the **Review before I file it** card. Click **No, don't** first ("nothing was filed"), ask again, click **Yes, file it**.
+3. Open `http://<public-ip>/tickets/` in a second tab: the ticket is on the board. Type a reply as the team, **Comment**.
+4. Back in the chat: *Any update on my ticket?* → the comment comes back. No email asked twice — state, not text.
+5. *How much paternity leave do I get?* → the model gate (retrieval finds the leave article, the model says
+   insufficient) → escalation offered.
+
+Logs while you do it (second terminal tab): `journalctl -u smartdesk -f`.
+
+## 6. Change something and redeploy
+
+Push a commit, then on the instance: `bash /opt/smartdesk/deploy/ec2/update.sh` (pull, `npm ci`, build, restart,
+`/ping`). Thirty seconds.
+
+## 7. Clean up
+
+EC2 → Instances → select → **Instance state → Terminate**. On the lab account the **Stop** button in the Lab Control
+Panel tears the whole environment down — record first, stop after. Stopping (not terminating) an instance without
+an Elastic IP changes its public IP on the next start.
+
+## What's on the instance, for the curious
+
+| Path | What |
+|---|---|
+| `/opt/smartdesk` | the repo, built (`app/dist`, `mcp-server/dist`) |
+| `/opt/smartdesk/.env` | your key and settings (`SMARTDESK_PROFILE=nimbus,capstone`, `TICKETS_BACKEND=file`) |
+| `/opt/smartdesk/data/tickets-*.json` | the tickets — survive restarts, die with the instance |
+| `/etc/systemd/system/smartdesk.service` | runs `node app/dist/server.js` as `ec2-user` on port 80 (`CAP_NET_BIND_SERVICE`), restarts on failure |
+| `/var/log/smartdesk-setup.log` | the user-data run |
+| `journalctl -u smartdesk` | the app's logs (one `[audit]`-style trace per turn is in the API response; errors here) |
+
+## Troubleshooting
+
+| Symptom | Cause → fix |
+|---|---|
+| Page never loads, `/ping` times out | Security group has no inbound 80 → add the rule. Or the service is down: `systemctl status smartdesk`. |
+| Header says *Model not configured* after you added the key | Service not restarted, or the key line still starts with `#`. `grep -n API_KEY /opt/smartdesk/.env` then `sudo systemctl restart smartdesk`. |
+| `npm ci` killed / setup log stops | Out of memory on a micro: `free -m`; swap missing → rerun the swap lines from user-data, then `sudo -u ec2-user npm ci` in `/opt/smartdesk`. |
+| Model 429 / quota in the chat | The program key is shared by the cohort — wait a few minutes; the UI shows the error and keeps the session. |
+| Instance Connect: "Failed to connect" | No public IP, or SSH not open to the Instance Connect range. Browser-based connect needs IPv4. |
+| `git clone` failed in the setup log | Repo private or URL wrong → fix `REPO_URL`; rerun: `sudo bash -c 'cd /opt && rm -rf smartdesk && …'` or simply terminate and launch again (it is a 10-minute instance). |

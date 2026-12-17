@@ -52,6 +52,27 @@ flowchart LR
 
 Why two processes: the MCP server is the only component that holds the GitHub token and the KB path. The agent process holds only the model key. Swapping GitHub for Jira means changing one backend file in the server, not the agent (ADR-0004).
 
+## 2b. Profiles and the route node (added Dec 12)
+
+A profile (`profiles/<name>.json`) is a domain: scope text, ticket categories, a knowledge-base folder and a ticket file. The app spawns one MCP server per loaded profile (`SMARTDESK_PROFILE=auto` loads all), so each knowledge base and ticket store stays isolated. The graph gained a `route` node ahead of `classify`: it runs `search_kb` on every profile (no model call) and takes the winner only when it clears the gate and is clearly ahead (runner-up below the gate, or under half the raw score); otherwise a small structured model call picks by scope, with the scores as a hint. Mid-flow turns (pending ticket, awaiting email, yes/no) stay on their profile; the caller can pin one. The chosen profile is state (`profile`), appears in the trace (`route: … (retrieval: …)` / `(model …)`) and is printed on every reply, so a reviewer can see which knowledge base an answer came from.
+
+## 2c. The web front and the EC2 deployment (added Dec 17)
+
+`app/src/server.ts` is a second entry point beside the REPL: the same `buildGraph`, the same one-MCP-client-per-profile
+set, keyed by an HTTP session id instead of a terminal. The browser (`app/public/index.html`) posts
+`{sessionId, message}`; the server answers `{reply, sources, trace, interrupt?}`. A LangGraph interrupt is not hidden
+behind the API: it is returned as `interrupt` (kind, question, the drafted ticket, the email) so the page can render a
+review card, and the next message in that session resumes the graph with `Command({ resume })`. Turns are serialised
+per session so two clicks cannot race the checkpoint. The trace the REPL printed as `[audit]` travels in the response
+and is shown under **Show reasoning**.
+
+Deployment for the demo is the smallest AWS unit: one EC2 instance, a systemd service on port 80, the file ticket
+backend served at `/tickets/` from the same process (`deploy/ec2/`). The model key lives in `/opt/smartdesk/.env`
+(mode 600), put there by hand over EC2 Instance Connect — never in user data, which is readable from the instance
+metadata. The checkpointer is still in memory, so sessions die with the process; that, Secrets Manager and a
+persistent ticket backend are the first three moves toward App Runner or AgentCore Runtime (ADR-0005; the
+`/invocations` + `/ping` routes already follow the AgentCore contract).
+
 ## 3. The agent graph
 
 ```mermaid

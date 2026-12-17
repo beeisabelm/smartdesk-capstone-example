@@ -1,0 +1,141 @@
+[
+  {
+    "id": "LOCAL-1",
+    "url": "file://./data/tickets-nimbus.json#1",
+    "state": "open",
+    "summary": "VPN drops every 20 minutes on home Wi-Fi",
+    "category": "it",
+    "createdAt": "2026-12-01T09:12:00Z",
+    "email": "maya.chen@nimbusworks.example",
+    "priority": "medium",
+    "lastComment": "IT: please update the VPN client to 7.4 and retry; reply if it persists."
+  },
+  {
+    "id": "LOCAL-2",
+    "url": "file://./data/tickets-nimbus.json#2",
+    "state": "closed",
+    "summary": "Need a second monitor for the Austin desk",
+    "category": "it",
+    "createdAt": "2026-12-02T14:30:00Z",
+    "email": "raj.patel@nimbusworks.example",
+    "priority": "low",
+    "lastComment": "IT: delivered to desk 4B on Dec 4."
+  },
+  {
+    "id": "LOCAL-3",
+    "url": "file://./data/tickets-nimbus.json#3",
+    "state": "open",
+    "summary": "Laptop battery lasts under an hour",
+    "category": "it",
+    "createdAt": "2026-12-03T08:05:00Z",
+    "email": "sofia.alvarez@nimbusworks.example",
+    "priority": "medium"
+  },
+  {
+    "id": "LOCAL-4",
+    "url": "file://./data/tickets-nimbus.json#4",
+    "state": "open",
+    "summary": "Monitor flickers every few minutes",
+    "category": "it",
+    "createdAt": "2026-12-03T16:45:00Z",
+    "email": "liam.okafor@nimbusworks.example",
+    "priority": "medium",
+    "lastComment": "IT: replacement cable is on its way (tracking in your email)."
+  },
+  {
+    "id": "LOCAL-5",
+    "url": "file://./data/tickets-nimbus.json#5",
+    "state": "closed",
+    "summary": "Locked out after too many password attempts",
+    "category": "it",
+    "createdAt": "2026-12-04T07:55:00Z",
+    "email": "grace.kim@nimbusworks.example",
+    "priority": "high",
+    "lastComment": "IT: unlocked; reset link sent."
+  },
+  {
+    "id": "LOCAL-6",
+    "url": "file://./data/tickets-nimbus.json#6",
+    "state": "open",
+    "summary": "Request access to the finance shared drive",
+    "category": "it",
+    "createdAt": "2026-12-05T11:20:00Z",
+    "email": "omar.haddad@nimbusworks.example",
+    "priority": "low",
+    "lastComment": "IT: waiting for your manager's approval (sent Dec 5)."
+  },
+  {
+    "id": "LOCAL-7",
+    "url": "file://./data/tickets-nimbus.json#7",
+    "state": "open",
+    "summary": "Printer on floor 3 says 'toner low' and stops",
+    "category": "it",
+    "createdAt": "2026-12-08T10:02:00Z",
+    "email": "maya.chen@nimbusworks.example",
+    "priority": "low"
+  },
+  {
+    "id": "LOCAL-8",
+    "url": "file://./data/tickets-nimbus.json#8",
+    "state": "open",
+    "summary": "Question about parental leave for a birth in March",
+    "category": "hr",
+    "createdAt": "2026-12-02T12:00:00Z",
+    "email": "sofia.alvarez@nimbusworks.example",
+    "priority": "medium",
+    "lastComment": "HR: parental leave is 16 weeks paid; policy document attached in the reply email."
+  },
+  {
+    "id": "LOCAL-9",
+    "url": "file://./data/tickets-nimbus.json#9",
+    "state": "closed",
+    "summary": "Gym discount — is there a corporate rate?",
+    "category": "hr",
+    "createdAt": "2026-12-04T15:10:00Z",
+    "email": "raj.patel@nimbusworks.example",
+    "priority": "low",
+    "lastComment": "HR: yes, 20% at FitCo with your badge; details on the intranet."
+  },
+  {
+    "id": "LOCAL-10",
+    "url": "file://./data/tickets-nimbus.json#10",
+    "state": "open",
+    "summary": "Visa sponsorship for a transfer to the Dublin office",
+    "category": "hr",
+    "createdAt": "2026-12-06T09:40:00Z",
+    "email": "liam.okafor@nimbusworks.example",
+    "priority": "high",
+    "lastComment": "HR: case opened with immigration counsel; first call scheduled Dec 15."
+  },
+  {
+    "id": "LOCAL-11",
+    "url": "file://./data/tickets-nimbus.json#11",
+    "state": "open",
+    "summary": "Parking at the Seattle office for a visiting contractor",
+    "category": "hr",
+    "createdAt": "2026-12-09T13:25:00Z",
+    "email": "grace.kim@nimbusworks.example",
+    "priority": "low"
+  },
+  {
+    "id": "LOCAL-12",
+    "url": "file://./data/tickets-nimbus.json#12",
+    "state": "open",
+    "summary": "Payslip shows the wrong tax code after my move",
+    "category": "hr",
+    "createdAt": "2026-12-10T08:15:00Z",
+    "email": "omar.haddad@nimbusworks.example",
+    "priority": "high",
+    "lastComment": "HR/Payroll: corrected for the December run; a back-payment follows in January."
+  },
+  {
+    "id": "LOCAL-13",
+    "url": "file://C:\\Users\\beeis\\STICKY\\smartdesk-capstone-example\\data\\tickets-nimbus.json#13",
+    "state": "open",
+    "summary": "Inquiry about remaining vacation days.",
+    "category": "hr",
+    "priority": "medium",
+    "createdAt": "2026-12-13T00:06:01.512Z",
+    "email": "isabel@nimbus200.com"
+  }
+]

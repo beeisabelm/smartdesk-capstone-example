@@ -1,0 +1,34 @@
+[
+  {
+    "id": "LOCAL-1",
+    "url": "file://./data/tickets-copilot.json#1",
+    "state": "open",
+    "summary": "Add a 'legal-ops' agent for contract intake workflows",
+    "category": "agent-content",
+    "createdAt": "2026-12-10T10:00:00Z",
+    "email": "contributor@example.com",
+    "priority": "low",
+    "lastComment": "Maintainer: open to it \u2014 please propose the playbook sections as a PR against .github/agents/."
+  },
+  {
+    "id": "LOCAL-2",
+    "url": "file://./data/tickets-copilot.json#2",
+    "state": "open",
+    "summary": "Security extension: does the output guard cover PII in generated code comments?",
+    "category": "extension",
+    "createdAt": "2026-12-11T15:30:00Z",
+    "email": "contributor@example.com",
+    "priority": "medium"
+  },
+  {
+    "id": "LOCAL-3",
+    "url": "file://./data/tickets-copilot.json#3",
+    "state": "closed",
+    "summary": "Sales agent checklist references a template that is not in the repo",
+    "category": "agent-content",
+    "createdAt": "2026-12-12T09:15:00Z",
+    "email": "reader@example.com",
+    "priority": "low",
+    "lastComment": "Maintainer: fixed in the latest refresh (refresh-checklists workflow)."
+  }
+]

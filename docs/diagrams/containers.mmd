@@ -1,25 +1,40 @@
 flowchart LR
-  subgraph user[Employee's machine]
-    CLI["CLI / REPL<br/>app/src/cli.ts"]
+  subgraph user[User's machine]
+    CLI["CLI / REPL<br/>app/src/cli.ts<br/>label shows the profile that answered"]
   end
   subgraph app["app — LangGraph.js agent process"]
+    R["route<br/>search every KB (no model) →<br/>clear winner? else model picks by scope"]
     G["StateGraph<br/>classify → answer | escalate | status"]
     LLMF["LLM factory<br/>OpenAI (program key) · Anthropic · Azure"]
-    CK["Checkpointer (MemorySaver)<br/>per-thread state: email, pending ticket"]
-    MC["MCP client (stdio)"]
+    CK["Checkpointer (MemorySaver)<br/>per-thread: profile, email, pending ticket"]
+    MC["MCP clients (stdio) — one per profile"]
   end
-  subgraph mcp["helpdesk-mcp-server — child process, stdio"]
-    T1["search_kb · get_article · list_categories"]
-    T2["create_ticket · list_tickets · get_ticket"]
-    KB[("kb/*.md<br/>chunked + indexed at start")]
-    TB["Ticket backend<br/>github | memory"]
+  subgraph mcpN["MCP server — profile nimbus"]
+    KN[("kb/*.md")]
+    TN["tickets-nimbus.json | GitHub Issues"]
+  end
+  subgraph mcpC["MCP server — profile capstone"]
+    KC[("kb-capstone/*.md")]
+    TC["tickets-capstone.json"]
+  end
+  subgraph mcpP["MCP server — profile copilot"]
+    KP[("../copilot-cli-knowledge-agents<br/>.github/agents/*.agent.md")]
+    TP["tickets-copilot.json"]
   end
   LLM[("Model API")]
-  GH[("GitHub Issues REST")]
-  CLI --> G
+  WEB["Ticket board<br/>npm run tickets-web"]
+  CLI --> R --> G
   G --> LLMF --> LLM
+  R -. tie-break .-> LLMF
   G --> CK
-  G --> MC --> T1 --> KB
-  MC --> T2 --> TB --> GH
+  G --> MC
+  MC --> KN
+  MC --> TN
+  MC --> KC
+  MC --> TC
+  MC --> KP
+  MC --> TP
+  WEB -.reads/writes.-> TN
+  WEB -.-> TC
   classDef ext fill:#f3f6fa,stroke:#5b6470
-  class LLM,GH ext
+  class LLM,WEB ext

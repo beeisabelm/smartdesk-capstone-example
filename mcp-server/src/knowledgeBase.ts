@@ -97,7 +97,13 @@ export async function loadChunks(kbDir: string): Promise<Chunk[]> {
       else if (e.isFile() && e.name.endsWith(".md") && e.name.toLowerCase() !== "readme.md") {
         const rel = path.relative(kbDir, p).split(path.sep).join("/");
         const { meta, body } = parseFrontmatter(await fs.readFile(p, "utf8"));
-        out.push(...chunkMarkdown(rel, meta.title ?? e.name, meta.category ?? rel.split("/")[0], parseTags(meta.tags), body));
+        // Front matter is optional. GitHub Copilot agent files (*.agent.md) carry `name` + `description` instead of
+        // `title`/`category`/`tags`: use the name as both title and category, and index the description with the intro.
+        const stem = e.name.replace(/\.agent\.md$|\.md$/i, "");
+        const title = meta.title ?? meta.name ?? stem;
+        const category = meta.category ?? (rel.includes("/") ? rel.split("/")[0] : (meta.name ?? stem).toLowerCase());
+        const text = meta.description && !meta.title ? `${meta.description}\n\n${body}` : body;
+        out.push(...chunkMarkdown(rel, title, category, parseTags(meta.tags), text));
       }
     }
   }

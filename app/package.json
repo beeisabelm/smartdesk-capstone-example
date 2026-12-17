@@ -8,7 +8,12 @@
     "doctor": "tsx src/doctor.ts",
     "eval": "tsx ../eval/run.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "eval:all": "tsx ../eval/run.ts --all",
+    "web": "tsx src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "web:demo": "tsx test/ui-demo.ts"
   },
   "dependencies": {
     "@langchain/anthropic": "^1.0.0",

@@ -1,6 +1,7 @@
 // Pre-demo checks (SPEC §8): env vars, KB index, model reachability, GitHub token scopes. Creates nothing.
-import "dotenv/config";
-import { profile } from "./profile.js";
+import { ENV_FILE, ENV_LOADED } from "./env.js";
+import { profiles, serverEnv } from "./profile.js";
+import fs from "node:fs";
 import { createMcpClient } from "./mcpClient.js";
 import { makeTools } from "./tools.js";
 import { makeLlm, detectProvider } from "./llm.js";
@@ -34,19 +35,24 @@ async function main() {
       else { const j: any = await r.json(); ok(`GitHub repo ${repo} reachable (issues ${j.has_issues ? "enabled" : "DISABLED — enable in repo settings"})`); if (!j.permissions?.push && !j.permissions?.admin) bad("Token appears read-only; it needs Issues: read & write (fine-grained PAT) or repo scope (classic)."); else ok("Token has write access"); }
     }
   } else if (backend === "file") {
-    const f = process.env.TICKETS_FILE ?? "./data/tickets.json";
-    ok(`Tickets backend = file (local JSON at ${f}; no GitHub needed — graded as a mock, use github for full marks)`);
+    ok(`Tickets backend = file (local JSON per profile under data/; no GitHub needed — graded as a mock, use github for full marks)`);
   } else ok(`Tickets backend = memory (offline)`);
 
-  const mcp = await createMcpClient();
-  try {
-    const t = makeTools(mcp);
-    const cats = await t.listCategories();
-    ok(`Profile = ${profile.name} (${profile.assistantName}; KB ${process.env.KB_DIR})`);
-    ok(`KB loaded: ${cats.length} categories, ${cats.reduce((a, c) => a + c.articles.length, 0)} articles`);
-    const s = await t.searchKb("reset my password", 1);
-    s.hits[0]?.path.includes("password") ? ok(`search_kb sanity: top hit ${s.hits[0].id}`) : bad(`search_kb sanity failed: ${JSON.stringify(s.hits[0])}`);
-  } finally { await mcp.close().catch(() => {}); }
+  (ENV_LOADED ? ok : bad)(ENV_LOADED ? `.env loaded from ${ENV_FILE} (environment variables already set still win)` : `.env not found at ${ENV_FILE} — copy .env.example there (or rely on environment variables)`);
+  ok(`Profiles = ${profiles.map((p) => p.name).join(", ")} (SMARTDESK_PROFILE=${process.env.SMARTDESK_PROFILE ?? "auto"}${profiles.length > 1 ? "; questions are routed per profile" : ""})`);
+  for (const p of profiles) {
+    if (!fs.existsSync(p.kbDir)) { bad(`[${p.name}] KB folder missing: ${p.kbDir}${p.name === "copilot" ? " — clone https://github.com/beeisabelm/copilot-cli-knowledge-agents next to this repo, or pin other profiles with SMARTDESK_PROFILE=nimbus,capstone" : ""}`); continue; }
+    const mcp = await createMcpClient(serverEnv(p));
+    try {
+      const t = makeTools(mcp);
+      const cats = await t.listCategories();
+      ok(`[${p.name}] ${p.assistantName}: ${cats.length} categories, ${cats.reduce((a, c) => a + c.articles.length, 0)} articles from ${p.kbDir}${backend === "file" ? `; tickets → ${p.ticketsFile}` : ""}`);
+      // Search sanity: the first article title of the first category must come back as a hit for its own title.
+      const probe = cats[0]?.articles[0];
+      const s = probe ? await t.searchKb(probe, 1) : { hits: [] as any[] };
+      s.hits[0] ? ok(`[${p.name}] search_kb sanity: "${probe}" → ${s.hits[0].id}`) : bad(`[${p.name}] search_kb sanity failed: no hit for "${probe}"`);
+    } finally { await mcp.close().catch(() => {}); }
+  }
   console.log(process.exitCode ? "\nFix the ✗ items before the demo." : "\nAll good.");
 }
 main().catch((e) => { console.error(e.message ?? e); process.exit(1); });

@@ -1,11 +1,15 @@
 ---
 title: The four agentic patterns and which project uses which
 category: project
-tags: [pattern, patterns, router, specialists, gated pipeline, answer or escalate, distributed, critic, supervisor, a2a, mcp, hitl, pick]
+tags: [how many projects, six projects, choose a project, pick a project, options, pattern, patterns, router, specialists, gated pipeline, answer or escalate, distributed, critic, supervisor, a2a, mcp, hitl, pick]
 updated: 2026-12-12
 ---
 # The four agentic patterns and which project uses which
 
+## How many projects can I pick from?
+Six projects, plus the option of your own idea — seven choices in all. The six are #1 Finnie (finance assistant), #2 ContentBlitz (content marketing), #3 Call Center Intelligence, #4 Multi-Agent Customer Support, #5 SmartDesk AI (help desk), #6 Multi-Agent Creative Studio. Each is one of four patterns below; your own idea should also map to one of them. You pick one project (or one idea), not several.
+
+## Pick a pattern first, then a project
 Pick a pattern first, then a project. Choose the shape you want to be able to explain in an interview or to your sponsor; the project is the worked example.
 
 ## Pattern A — Router + specialists (projects #1 Finnie, #2 ContentBlitz, #4 Customer Support)

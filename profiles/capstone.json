@@ -7,8 +7,20 @@
   "team": "the instructor",
   "scope": "the Capstone course: schedule and sessions, the six projects and the four patterns, setup (keys, Python, repo), own-idea rules, rubrics, submission and demo",
   "ticketNoun": "question for the instructor",
-  "categories": ["course", "project"],
+  "categories": [
+    "course",
+    "project"
+  ],
   "kbDir": "./kb-capstone",
   "emailPrompt": "What's the email you registered with?",
-  "banner": "Capstone Desk — course support for Capstone: Enterprise Multi-Agent System."
+  "banner": "Capstone Desk — course support for Capstone: Enterprise Multi-Agent System.",
+  "ticketsFile": "./data/tickets-capstone.json",
+  "routeHint": "The Interview Kickstart capstone course: sessions and dates, the six projects and four patterns, API keys, Python, repos, rubrics, submission.",
+  "suggestions": [
+    "When is the capstone demo?",
+    "Which model should I use with the program key?",
+    "What are the four patterns?",
+    "Can I bring my own project idea?",
+    "How do I submit?"
+  ]
 }

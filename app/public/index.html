@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartDesk</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root {
+    --bg: #f4f6f9; --panel: #ffffff; --ink: #16202b; --muted: #5f6b7a; --line: #e3e8ee;
+    --accent: #1f6feb; --accent-ink: #ffffff; --bot: #eef2f7; --chip: #eaf1fb; --chip-ink: #1b4f9c;
+    --ok: #1a7f4b; --warn: #b26a00; --danger: #c0392b; --shadow: 0 10px 30px rgba(16, 24, 40, .08);
+    --radius: 18px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141a; --panel: #161c24; --ink: #e8edf3; --muted: #93a0b0; --line: #26303c; --accent: #4f8ff7; --bot: #1e2733; --chip: #1c2a40; --chip-ink: #9cc2ff; --shadow: 0 10px 30px rgba(0,0,0,.4); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif; display: flex; justify-content: center; }
+  .app { width: min(860px, 100%); height: 100dvh; display: flex; flex-direction: column; background: var(--panel); box-shadow: var(--shadow); }
+  @media (min-width: 900px) { .app { height: calc(100dvh - 32px); margin: 16px 0; border-radius: 24px; overflow: hidden; } }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), #7b61ff); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; flex: none; }
+  .title { line-height: 1.2; min-width: 0; }
+  .title b { font-size: 16px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title small { color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title small span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  button.ghost { white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .dot.off { background: var(--danger); }
+  .spacer { flex: 1; }
+  select, button.ghost { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+  select:hover, button.ghost:hover { border-color: var(--accent); }
+  .toggle { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; user-select: none; }
+
+  main { flex: 1; overflow-y: auto; padding: 20px 18px 8px; scroll-behavior: smooth; }
+  .welcome { background: var(--bot); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 18px; }
+  .welcome h2 { margin: 0 0 4px; font-size: 18px; }
+  .welcome p { margin: 0 0 12px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; font-size: 14px; transition: .15s; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+  .row { display: flex; gap: 10px; margin: 0 0 14px; align-items: flex-start; animation: in .18s ease-out; }
+  .row .avatar { margin-top: 4px; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .row.user { flex-direction: row-reverse; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), #7b61ff); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+  .bubble { max-width: 78%; padding: 11px 15px; border-radius: var(--radius); background: var(--bot); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .row.user .bubble { background: var(--accent); color: var(--accent-ink); border-bottom-right-radius: 6px; }
+  .row.bot .bubble { border-bottom-left-radius: 6px; }
+  .bubble a { color: inherit; text-decoration: underline; }
+  .bubble ul { margin: 6px 0 0; padding-left: 18px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tag { font-size: 12px; border-radius: 999px; padding: 3px 9px; background: var(--chip); color: var(--chip-ink); }
+  .tag.src::before { content: "📄 "; }
+  .tag.prof { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .why { font-size: 12px; color: var(--muted); cursor: pointer; background: none; border: 0; padding: 3px 0; }
+  .why:hover { color: var(--accent); }
+  .trace { display: none; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 6px; white-space: pre-wrap; }
+  body.show-trace .trace, .trace.open { display: block; }
+
+  .card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); margin-top: 10px; overflow: hidden; }
+  .card h4 { margin: 0; padding: 10px 14px; font-size: 13px; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--bg); }
+  .card dl { display: grid; grid-template-columns: 90px 1fr; gap: 6px 10px; margin: 0; padding: 12px 14px; font-size: 14px; }
+  .card dt { color: var(--muted); } .card dd { margin: 0; }
+  .card .actions { display: flex; gap: 8px; padding: 0 14px 12px; }
+  .btn { font: inherit; border: 0; border-radius: 10px; padding: 8px 14px; cursor: pointer; background: var(--accent); color: #fff; font-weight: 600; }
+  .btn.secondary { background: var(--bot); color: var(--ink); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  .typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  footer { border-top: 1px solid var(--line); padding: 12px 18px 14px; }
+  .composer { display: flex; gap: 10px; align-items: flex-end; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 8px 8px 8px 14px; }
+  .composer:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; resize: none; border: 0; background: transparent; color: var(--ink); font: inherit; max-height: 140px; outline: none; padding: 6px 0; }
+  .send { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--accent); color: #fff; cursor: pointer; display: grid; place-items: center; flex: none; }
+  .send:disabled { opacity: .4; cursor: default; }
+  .hint { font-size: 12px; color: var(--muted); margin: 8px 2px 0; display: flex; justify-content: space-between; gap: 8px; }
+  .err { color: var(--danger); }
+  @media (max-width: 600px) { .bubble { max-width: 88%; } header { padding: 10px 12px; gap: 8px; } .title { flex: 1; } .title small { font-size: 12px; } main { padding: 14px 12px 6px; } .hide-sm { display: none; } select { max-width: 110px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo" id="logo">S</div>
+    <div class="title"><b id="assistantName">SmartDesk</b><small><span class="dot" id="dot"></span><span id="subtitle">Connecting…</span></small></div>
+    <div class="spacer"></div>
+    <label class="toggle hide-sm" title="Show the agent's routing, retrieval and gate decisions under each answer"><input type="checkbox" id="traceToggle"> Show reasoning</label>
+    <select id="profileSelect" title="Which help desk answers" style="display:none"></select>
+    <button class="ghost" id="newChat" title="Start a new conversation">New chat</button>
+  </header>
+  <main id="log"></main>
+  <footer>
+    <form class="composer" id="form">
+      <textarea id="input" rows="1" placeholder="Ask a question…" autocomplete="off"></textarea>
+      <button class="send" id="send" type="submit" title="Send (Enter)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      </button>
+    </form>
+    <div class="hint"><span id="status">Enter to send · Shift+Enter for a new line</span><span class="hide-sm">Answers come from the knowledge base; anything else becomes a ticket you approve first.</span></div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const log = $("log"), input = $("input"), form = $("form"), sendBtn = $("send"), statusEl = $("status");
+  const KEY = "smartdesk.session";
+  let profiles = [], current = null, pinned = "", busy = false;
+  let state = load() ?? { sessionId: null, messages: [] };
+
+  function load() { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } }
+  function save() { try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
+
+  // ---- rendering ---------------------------------------------------------------------------------
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Markdown-lite: bold, italics, inline code, links, bullet lines. Everything is escaped first.
+  function md(text) {
+    let h = esc(text);
+    h = h.replace(/(https?:\/\/[^\s)]+)/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+    h = h.replace(/(^|\s)(\/tickets\/\S*)/g, (m, sp, u) => `${sp}<a href="${u}" target="_blank" rel="noopener">open the ticket board</a>`);
+    h = h.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|\W)_(.+?)_(?=\W|$)/g, "$1<i>$2</i>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    h = h.replace(/(?:^|\n)((?:\s*[•\-]\s.+(?:\n|$))+)/g, (m, block) => "\n<ul>" + block.trim().split(/\n/).map((l) => `<li>${l.replace(/^\s*[•\-]\s/, "")}</li>`).join("") + "</ul>");
+    return h.trim();
+  }
+  function scroll() { log.scrollTop = log.scrollHeight; }
+  function initials() { return (current?.assistantName ?? "S").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase(); }
+
+  function addUser(text) {
+    const el = document.createElement("div"); el.className = "row user";
+    el.innerHTML = `<div class="bubble">${md(text)}</div>`;
+    log.appendChild(el); scroll();
+  }
+  function addBot(m) {
+    const el = document.createElement("div"); el.className = "row bot";
+    const prof = profiles.find((p) => p.name === m.profile?.name);
+    const tags = [];
+    for (const s of m.sources ?? []) tags.push(`<span class="tag src" title="Knowledge-base article the answer came from">${esc(s)}</span>`);
+    if (profiles.length > 1 && prof) tags.push(`<span class="tag prof" title="Which help desk answered">${esc(prof.assistantName)} · ${esc(prof.name)}</span>`);
+    const trace = (m.trace ?? []).length ? `<button class="why" type="button">Why this answer?</button><div class="trace">${esc(m.trace.join("\n"))}</div>` : "";
+    let card = "";
+    if (m.interrupt?.ticket) {
+      const t = m.interrupt.ticket;
+      card = `<div class="card"><h4>Review before I file it</h4><dl>
+        <dt>Title</dt><dd>${esc(t.summary ?? "")}</dd>
+        <dt>Category</dt><dd>${esc(String(t.category ?? "").toUpperCase())}${t.priority ? ` · ${esc(t.priority)}` : ""}</dd>
+        <dt>Email</dt><dd>${esc(m.interrupt.email ?? "")}</dd>
+        <dt>Details</dt><dd>${esc(t.description ?? "")}</dd></dl>
+        <div class="actions"><button class="btn" data-say="yes">Yes, file it</button><button class="btn secondary" data-say="no">No, don't</button></div></div>`;
+    }
+    const body = m.interrupt?.ticket ? "Here's what I'd send. Shall I go ahead?" : m.reply;
+    el.innerHTML = `<div class="avatar">${initials()}</div><div style="min-width:0;max-width:78%"><div class="bubble">${md(body)}${card}</div><div class="meta">${tags.join("")}${trace}</div></div>`;
+    el.querySelector(".why")?.addEventListener("click", (e) => { e.target.nextElementSibling.classList.toggle("open"); });
+    el.querySelectorAll("[data-say]").forEach((b) => b.addEventListener("click", () => { el.querySelectorAll("[data-say]").forEach((x) => (x.disabled = true)); send(b.dataset.say); }));
+    log.appendChild(el); scroll();
+    if (m.interrupt) input.placeholder = "Type yes or no, or use the buttons…";
+    else if (/email/i.test(m.reply) && /\?\s*$/.test(m.reply)) { input.placeholder = "you@company.com"; }
+    else input.placeholder = "Ask a question…";
+  }
+  let typingEl = null;
+  function showTyping(on) {
+    if (on && !typingEl) { typingEl = document.createElement("div"); typingEl.className = "row bot"; typingEl.innerHTML = `<div class="avatar">${initials()}</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>`; log.appendChild(typingEl); scroll(); }
+    if (!on && typingEl) { typingEl.remove(); typingEl = null; }
+  }
+  function renderWelcome() {
+    const w = document.createElement("div"); w.className = "welcome"; w.id = "welcome";
+    const p = pinned ? profiles.find((x) => x.name === pinned) : null;
+    const title = p ? `Hi! I'm ${p.assistantName}.` : profiles.length > 1 ? "Hi! Ask me anything." : `Hi! I'm ${current?.assistantName ?? "SmartDesk"}.`;
+    const sub = p ? p.scope.charAt(0).toUpperCase() + p.scope.slice(1) + "." : profiles.length > 1 ? `I route your question to the right desk: ${profiles.map((x) => x.assistantName).join(", ")}.` : (current?.scope ?? "");
+    const sugg = (p ? p.suggestions : profiles.flatMap((x) => x.suggestions.slice(0, profiles.length > 1 ? 2 : 5))).slice(0, 6);
+    w.innerHTML = `<h2>${esc(title)}</h2><p>${esc(sub)} If I can't answer from the knowledge base, I'll offer to file a ticket — you approve it first.</p><div class="chips">${sugg.map((s) => `<button class="chip" type="button">${esc(s)}</button>`).join("")}</div>`;
+    w.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => send(c.textContent)));
+    log.appendChild(w);
+  }
+  function renderAll() {
+    log.innerHTML = "";
+    if (!state.messages.length) renderWelcome();
+    for (const m of state.messages) m.role === "user" ? addUser(m.text) : addBot(m);
+  }
+
+  // ---- network -----------------------------------------------------------------------------------
+  async function loadProfiles() {
+    try {
+      const r = await fetch("/api/profiles"); const j = await r.json();
+      profiles = j.profiles; current = profiles[0];
+      const sel = $("profileSelect");
+      if (profiles.length > 1) {
+        sel.style.display = ""; sel.innerHTML = `<option value="">Auto-route (${profiles.length} desks)</option>` + profiles.map((p) => `<option value="${esc(p.name)}">${esc(p.assistantName)}</option>`).join("");
+        sel.value = state.pinned ?? ""; pinned = sel.value;
+        $("assistantName").textContent = "SmartDesk"; $("subtitle").textContent = "Online · " + profiles.map((p) => p.assistantName).join(" · ");
+      } else {
+        $("assistantName").textContent = current.assistantName; $("subtitle").textContent = `Online · ${current.orgName}`;
+      }
+      $("logo").textContent = initials(); document.title = profiles.length > 1 ? "SmartDesk" : current.assistantName;
+      $("dot").classList.remove("off");
+      const ping = await (await fetch("/ping")).json();
+      if (ping.status !== "Healthy") { $("subtitle").textContent = ping.reason || "Not ready"; $("dot").classList.add("off"); }
+    } catch (e) { $("subtitle").textContent = "Can't reach the server"; $("dot").classList.add("off"); }
+  }
+  async function send(text) {
+    text = (text ?? input.value).trim();
+    if (!text || busy) return;
+    $("welcome")?.remove();
+    busy = true; sendBtn.disabled = true; input.value = ""; autosize();
+    addUser(text); state.messages.push({ role: "user", text }); save();
+    showTyping(true); statusEl.textContent = "Thinking…"; statusEl.classList.remove("err");
+    try {
+      const body = { sessionId: state.sessionId, message: text };
+      if (!state.sessionId) body.profile = pinned;
+      const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      state.sessionId = j.sessionId;
+      const m = { role: "bot", reply: j.reply, profile: j.profile, sources: j.sources, trace: j.trace, interrupt: j.interrupt };
+      state.messages.push(m); save();
+      showTyping(false); addBot(m);
+      statusEl.textContent = "Enter to send · Shift+Enter for a new line";
+    } catch (e) {
+      showTyping(false);
+      statusEl.textContent = `Something went wrong: ${e.message}. Try again.`; statusEl.classList.add("err");
+      state.messages.pop(); save();
+      input.value = text; autosize();
+    } finally { busy = false; sendBtn.disabled = false; input.focus(); }
+  }
+
+  // ---- composer ----------------------------------------------------------------------------------
+  function autosize() { input.style.height = "auto"; input.style.height = Math.min(140, input.scrollHeight) + "px"; }
+  input.addEventListener("input", autosize);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+  $("newChat").addEventListener("click", () => { state = { sessionId: null, messages: [], pinned }; save(); renderAll(); input.placeholder = "Ask a question…"; input.focus(); });
+  $("profileSelect").addEventListener("change", (e) => { pinned = e.target.value; state = { sessionId: null, messages: [], pinned }; save(); renderAll(); });
+  $("traceToggle").addEventListener("change", (e) => document.body.classList.toggle("show-trace", e.target.checked));
+
+  loadProfiles().then(() => { renderAll(); input.focus(); });
+})();
+</script>
+</body>
+</html>

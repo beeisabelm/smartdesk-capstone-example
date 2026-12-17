@@ -1,0 +1,30 @@
+{"id": 1, "text": "How do I summarize a sales call?", "expected": "answer", "article": "sales.agent.md"}
+{"id": 2, "text": "Help me forecast my pipeline for the quarter", "expected": "answer", "article": "sales.agent.md"}
+{"id": 3, "text": "What do the Attacker, Auditor and Architect personas each look for?", "expected": "answer", "article": "security.agent.md"}
+{"id": 4, "text": "How does the security scanner reduce false positives?", "expected": "answer", "article": "security.agent.md"}
+{"id": 5, "text": "Triage an NDA for me", "expected": "answer", "article": "legal.agent.md"}
+{"id": 6, "text": "How do I review a vendor contract?", "expected": "answer", "article": "legal.agent.md"}
+{"id": 7, "text": "Review this copy against our brand voice", "expected": "answer", "article": "marketing.agent.md"}
+{"id": 8, "text": "Plan a marketing campaign and an email sequence", "expected": "answer", "article": "marketing.agent.md"}
+{"id": 9, "text": "Write a feature spec", "expected": "answer", "article": "product-management.agent.md"}
+{"id": 10, "text": "How do I synthesize user research into themes?", "expected": "answer", "article": "product-management.agent.md", "alt": ["design.agent.md"]}
+{"id": 11, "text": "Write an architecture decision record", "expected": "answer", "article": "engineering.agent.md"}
+{"id": 12, "text": "What is on the deploy checklist?", "expected": "answer", "article": "engineering.agent.md"}
+{"id": 13, "text": "Draft a response to an angry customer ticket", "expected": "answer", "article": "customer-support.agent.md"}
+{"id": 14, "text": "When should support escalate instead of handling it?", "expected": "answer", "article": "customer-support.agent.md"}
+{"id": 15, "text": "Write a SQL query to explore this dataset", "expected": "answer", "article": "data.agent.md"}
+{"id": 16, "text": "Build a dashboard from these metrics", "expected": "answer", "article": "data.agent.md", "alt": ["product-management.agent.md"]}
+{"id": 17, "text": "Run an accessibility audit on this page design", "expected": "answer", "article": "design.agent.md"}
+{"id": 18, "text": "Help me write UX copy for an error message", "expected": "answer", "article": "design.agent.md"}
+{"id": 19, "text": "Post a journal entry and reconcile the account", "expected": "answer", "article": "finance.agent.md"}
+{"id": 20, "text": "Do a variance analysis against budget", "expected": "answer", "article": "finance.agent.md"}
+{"id": 21, "text": "Draft an offer letter for a new hire", "expected": "answer", "article": "human-resources.agent.md"}
+{"id": 22, "text": "Run a compensation analysis for the engineering team", "expected": "answer", "article": "human-resources.agent.md"}
+{"id": 23, "text": "Write a runbook for the on-call team", "expected": "answer", "article": "operations.agent.md", "alt": ["engineering.agent.md"]}
+{"id": 24, "text": "Review a vendor and prepare a change request", "expected": "answer", "article": "operations.agent.md"}
+{"id": 25, "text": "Plan my day and update my task list", "expected": "answer", "article": "productivity.agent.md"}
+{"id": 26, "text": "How does the productivity agent remember people and projects?", "expected": "answer", "article": "productivity.agent.md"}
+{"id": 27, "text": "How do I install the agents into GitHub Copilot CLI?", "expected": "escalate", "note": "model gate: installation lives in the repo README, which the KB does not index; the security file scores above the gate"}
+{"id": 28, "text": "Is there an agent for real-estate valuation?", "expected": "escalate", "note": "model gate: no agent file is about real estate, but generic words (agent, valuation) clear the gate on a broad corpus"}
+{"id": 29, "text": "Which license does the repository use?", "expected": "escalate", "note": "model gate: licence is in the repo root, not in the agent files"}
+{"id": 30, "text": "Can the security scanner run offline without an API key?", "expected": "escalate", "note": "model gate: the security file describes the scanner but not offline operation"}

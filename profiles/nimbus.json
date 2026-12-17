@@ -7,8 +7,20 @@
   "team": "the help desk",
   "scope": "IT, HR, onboarding and payroll questions",
   "ticketNoun": "ticket",
-  "categories": ["it", "hr"],
+  "categories": [
+    "it",
+    "hr"
+  ],
   "kbDir": "./kb",
   "emailPrompt": "What's your work email?",
-  "banner": "SmartDesk AI — Nimbus Works help desk."
+  "banner": "SmartDesk AI — Nimbus Works help desk.",
+  "ticketsFile": "./data/tickets-nimbus.json",
+  "routeHint": "Workplace questions at Nimbus Works: laptops, passwords, VPN, leave, payroll, onboarding, benefits, conduct.",
+  "suggestions": [
+    "How many sick days do I get a year?",
+    "I'm locked out of my laptop",
+    "How do I set up the VPN?",
+    "When is payday?",
+    "Any update on my ticket?"
+  ]
 }

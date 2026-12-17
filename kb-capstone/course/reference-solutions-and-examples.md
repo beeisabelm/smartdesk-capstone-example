@@ -19,4 +19,4 @@ A small TypeScript example built on Pattern C (SmartDesk, #5): an MCP server tha
 The HuggingFace Spaces for #3 and #4 are down. The instructor will run those repos locally at the Dec 17 session.
 
 ## The "Creative Studio on three clouds" page
-A page comparing #6 on Google Cloud (the reference), AWS (Strands Agents + Bedrock AgentCore) and Azure (Microsoft Agent Framework + Foundry Hosted Agents): component map, redrawn diagrams, build paths with the vendors' own tutorials, and what to copy versus rewrite. An AWS or Azure build is a bring-your-own variant of #6 (Pattern D), graded as an equivalent — proposed.
+A page comparing #6 on Google Cloud (the reference), AWS (Strands Agents + Bedrock AgentCore) and Azure (Microsoft Agent Framework + Foundry Hosted Agents): component map, redrawn diagrams, build paths with the vendors' own tutorials, and what to copy versus rewrite. An AWS or Azure build is a bring-your-own variant of #6 (Pattern D), graded as an equivalent — proposed. Live at https://beeisabelm.github.io/creative-studio-three-clouds/

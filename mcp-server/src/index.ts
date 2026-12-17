@@ -41,7 +41,11 @@ export const TOOLS = [
 
 export async function createServer(deps?: { index?: Index; tickets?: TicketBackend }) {
   const index = deps?.index ?? buildIndex(await loadChunks(KB_DIR));
-  const tickets = deps?.tickets ?? backendFromEnv();
+  // Resolve the ticket backend lazily: a misconfigured backend must not take the whole server (and the KB tools) down.
+  // The first ticket tool call then returns a clear TicketError, which the agent turns into "I couldn't reach the ticketing system".
+  let ticketsCache: TicketBackend | undefined = deps?.tickets;
+  const tickets = new Proxy({} as TicketBackend, { get(_t, prop) { ticketsCache ??= backendFromEnv(); return (ticketsCache as any)[prop]; } });
+  if (!ticketsCache) { try { backendFromEnv(); } catch (e: any) { console.error(`[smartdesk-mcp] ticket backend not configured: ${e.message} — knowledge-base tools still work; ticket tools will report the error.`); } }
   const server = new Server({ name: "helpdesk-mcp-server", version: "0.1.0" }, { capabilities: { tools: {} } });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
