@@ -1,4 +1,5 @@
 // Routing + HITL test with a scripted fake model and the in-memory MCP tools (no network).
+import "./setup-env.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -105,4 +106,31 @@ test("C.2: naming a ticket id shows its details; F.2: model outage degrades to k
   s = await g2.invoke({ messages: [new HumanMessage("How do I reset my password?")] }, { configurable: { thread_id: "t7" } });
   assert.match(String(s.messages.at(-1)!.content), /trouble reaching my language model[\s\S]*Password reset/);
   assert.ok(s.trace.some((t: string) => /keyword fallback question/.test(t)));
+});
+
+test("router: with two profiles, retrieval picks the knowledge base that matches; replies are signed with the profile", async () => {
+  const nimbus = await localTools();
+  const capIndex = buildIndex(await loadChunks(path.resolve(KB, "../kb-capstone")));
+  const capBackend = new MemoryBackend(false);
+  const capTools: Tools = {
+    searchKb: async (q, l) => search(capIndex, q, l), getArticle: async (p) => getArticle(capIndex, p)!, listCategories: async () => listCategories(capIndex),
+    createTicket: async (t) => capBackend.create({ ...t, priority: t.priority as any }), listTickets: async (e) => capBackend.listByEmail(e), getTicket: async (id) => capBackend.get(id),
+  };
+  const profiles = [
+    { name: "nimbus", assistantName: "SmartDesk", orgName: "Nimbus Works", domain: "help desk", audience: "employee", team: "the help desk", scope: "IT and HR", ticketNoun: "ticket", categories: ["it", "hr"], kbDir: KB, ticketsFile: "", emailPrompt: "Email?", banner: "" },
+    { name: "capstone", assistantName: "Capstone Desk", orgName: "the course", domain: "course desk", audience: "learner", team: "the instructor", scope: "the course", ticketNoun: "question", categories: ["course", "project"], kbDir: "", ticketsFile: "", emailPrompt: "Email?", banner: "" },
+  ];
+  // Turn 1 is decided by retrieval (no route call). Turn 2 ("sick days") is a near-tie between the two KBs, so the router
+  // asks the model, which picks nimbus; then classify → answer.
+  const llm = scriptedLlm([{ intent: "question" }, { answer: "Python 3.11 or 3.12.", sufficient: true, source: "Setup" }, { profile: "nimbus", reason: "workplace leave question" }, { intent: "question" }, { answer: "8 sick days.", sufficient: true, source: "Leave policy" }]);
+  const g = buildGraph(llm, { profiles: profiles as any, toolsByProfile: { nimbus: nimbus.tools, capstone: capTools } }, { threshold: 0.45 });
+  const cfg = { configurable: { thread_id: "r1" } };
+  let s = await g.invoke({ messages: [new HumanMessage("Which Python version should I use for the capstone?")] }, cfg);
+  assert.equal(s.profile, "capstone");
+  assert.match(s.trace.join(" | "), /route: capstone \(retrieval/);
+  assert.match(String(s.messages.at(-1)!.content), /profile: capstone/);
+  s = await g.invoke({ messages: [new HumanMessage("How many sick days do I get?")] }, cfg);
+  assert.equal(s.profile, "nimbus");
+  assert.match(s.trace.join(" | "), /route: nimbus \(model/);
+  assert.match(String(s.messages.at(-1)!.content), /profile: nimbus/);
 });

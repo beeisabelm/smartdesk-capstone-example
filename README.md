@@ -12,7 +12,7 @@ An instructor-built example of what a complete capstone submission looks like fo
 ## Architecture in one picture
 ![containers](docs/diagrams/containers.svg)
 
-Two processes: a LangGraph.js agent (`app/`) and a stdio MCP server (`mcp-server/`) that owns the knowledge base and the GitHub token. Full details: `docs/ARCHITECTURE.md`.
+A LangGraph.js agent (`app/`) and one stdio MCP server per **profile** (`mcp-server/`), each owning a knowledge base, a ticket backend and the GitHub token. A `route` node in front of the graph decides which profile answers each question (see "Profiles and routing" below). Full details: `docs/ARCHITECTURE.md`.
 
 ## Before you run it (10 minutes, once)
 1. **Node 20+** (`node -v`). No Python needed.
@@ -27,20 +27,47 @@ npm ci
 cp .env.example .env            # fill OPENAI_API_KEY (or ANTHROPIC_API_KEY), TICKETS_REPO=<you>/smartdesk-tickets, GITHUB_TOKEN
 npm run doctor                  # checks the model, the token's scopes on TICKETS_REPO, and the KB index
 npm run chat                    # REPL; try "How many sick days do I get?" then "Is there parking at the Austin office?"
+npm run web                     # the same agent behind a web chat → http://localhost:8080 (ticket board at /tickets/)
 ```
 No GitHub repo or token yet: `TICKETS_BACKEND=file npm run chat` keeps tickets in `./data/tickets.json` (survives restarts; `status` works across runs). `TICKETS_BACKEND=memory` is the in-process variant the tests use. Both count as a mock for grading — the GitHub backend is the real integration. Your own documents: point `KB_DIR` at any folder of markdown files with the same front matter (see `kb/README.md`).
 
-## Course-support mode (the same agent over the Capstone course materials)
+## Profiles and routing
 
-The example ships with a second knowledge base, `kb-capstone/` — 16 articles written from the course syllabus, the Dec 13 deck, the Instructor Reference and the Capstone Notes PDF — and a `capstone` profile that renames the assistant, widens its scope and uses the ticket categories `course` and `project`. Questions it cannot answer (the submission deadline date, pairs, the pass mark…) become a "question for the instructor" ticket after confirmation.
+A *profile* is a domain the assistant serves: a name, a scope, ticket categories, a knowledge-base folder and a ticket file (`profiles/<name>.json`). Three ship with the example:
+
+| Profile | Assistant | Knowledge base | Tickets |
+|---|---|---|---|
+| `nimbus` | SmartDesk — the #5 brief's fictional IT/HR help desk | `kb/` (15 articles, deliberate gaps) | `data/tickets-nimbus.json` or GitHub Issues |
+| `capstone` | Capstone Desk — support for the Interview Kickstart capstone course | `kb-capstone/` (16 articles from the syllabus, deck and PDF) | `data/tickets-capstone.json` |
+| `copilot` | Agent Desk — guide to the public [copilot-cli-knowledge-agents](https://github.com/beeisabelm/copilot-cli-knowledge-agents) repo | `../copilot-cli-knowledge-agents/.github/agents/*.agent.md` (clone it next to this repo) | `data/tickets-copilot.json` |
+
+`SMARTDESK_PROFILE` in `.env` selects them: `auto` (default) loads every profile and **routes each question**; a single name (`capstone`) pins one; a comma list (`nimbus,capstone`) routes among a subset.
+
+**How routing works** (`route` node, `app/src/graph.ts`): the question is searched in every profile's knowledge base — no model call — and the winner is taken when it clears the confidence gate and the runner-up either misses the gate or scores under half as much. Anything closer is a tie the model breaks, given each profile's scope and the search scores as a hint. A conversation that is mid-ticket (waiting for an email or a yes/no) stays on its profile, and `/use <profile>` in the REPL pins one. **Every reply says which profile answered**: the REPL label (`Capstone Desk [capstone]>`), a footer on the message (`— Capstone Desk · profile: capstone`) and the audit line (`route: capstone (retrieval: capstone 0.92/15, copilot 0.70/12, nimbus 0.34/4)`).
 
 ```bash
-# .env: SMARTDESK_PROFILE=capstone  TICKETS_BACKEND=file   (plus your model key)
-npm run tickets-web     # local ticket board at http://localhost:3344 — seeded with one open question in data/tickets.json
-npm run chat            # in a second terminal: "Which Python version should I use?"  "Can I work in a pair?"  "Any update on my question?"
+# .env: SMARTDESK_PROFILE=auto  TICKETS_BACKEND=file   (plus your model key)
+npm run doctor          # lists every loaded profile with its article count
+npm run chat            # "Which Python version should I use?" → capstone · "How do I reset my VPN password?" → nimbus · "Draft a cold outreach email" → copilot
+npm run tickets-web     # local ticket board — one section per loaded profile, each over its own data/tickets-<profile>.json (seeded)
 ```
 
-The board and the agent share `data/tickets.json`: a ticket the agent files appears on the board; a reply you type on the board shows up when the learner asks for an update. Profiles live in `profiles/*.json`; add one to point the agent at any other folder of markdown articles.
+Adding a profile is a JSON file plus a folder of markdown (front matter `title`, `category`, `tags`; Copilot-style `name`/`description` also works). Per-profile evaluation: `npm run eval:all` runs every profile and prints a summary table (works in PowerShell and bash); `npm run eval` runs the profile from `.env`, or `npm --prefix app run eval -- --profile capstone` for one. One finding worth knowing before you tune anything: on a broad corpus like the 13 Copilot agents, keyword confidence cannot tell "in the knowledge base" from "sounds like the knowledge base" — questions the repo does not answer still clear the retrieval gate — so the model self-check (gate 2) carries escalation there; the `copilot` eval labels those items as model-gate cases, and a profile can set its own `threshold` in its JSON to experiment.
+
+## Web chat and deployment
+`npm run web` starts `app/src/server.ts`: `GET /` serves the chat page (`app/public/index.html`, one file, no framework),
+`POST /api/chat` runs one graph turn per session (`{sessionId, message}` → `{reply, sources, trace, interrupt?}`),
+`GET /ping` is the health check, `POST /invocations` is the same turn in the shape Bedrock AgentCore expects, and
+`/tickets/` serves the ticket board in the same process when `TICKETS_BACKEND=file`. The human-in-the-loop pause is
+returned to the browser as `interrupt` (the review card with **Yes, file it / No, don't**) and resumed by the next
+message in that session. `Show reasoning` in the header reveals the per-turn audit trace — the same lines the REPL prints.
+
+No key handy? `npm run web:demo` runs the whole stack with a keyword stand-in for the model (`app/test/fakeLlm.ts`) —
+good for rehearsing the UI. `npm run build && npm start` runs the compiled server (`app/dist/server.js`, `PORT`/`HOST`).
+
+**Deploy to one EC2 instance** (the capstone demo): `deploy/ec2/README.md` — launch wizard settings, the user-data
+script that installs Node 22 and the service, EC2 Instance Connect for the key, then the demo beats. Video shot list in
+`docs/VIDEO_EC2.md`. Production paths (App Runner, AgentCore Runtime) are compared in the course's AWS deployment-patterns page.
 
 ## Repository map
 | Path | What |
@@ -51,11 +78,13 @@ The board and the agent share `data/tickets.json`: a ticket the agent files appe
 | `docs/EVALUATION.md` | 25-item labelled eval set, metrics, results table |
 | `docs/DEMO_SCRIPT.md` | Six-minute demo with the failure shown on purpose |
 | `kb/` | Knowledge base articles (markdown + front matter) and the list of deliberate gaps |
-| `kb-capstone/`, `profiles/` | Second knowledge base (the Capstone course) and the profile files that switch the assistant's domain |
-| `data/tickets.json` | Local ticket store for `TICKETS_BACKEND=file` and the ticket board (`npm run tickets-web`); seeded with one question |
+| `profiles/` | One JSON per profile: scope, ticket categories, knowledge-base folder, ticket file |
+| `kb-capstone/` | Second knowledge base (the Capstone course); the `copilot` profile reads a sibling clone of copilot-cli-knowledge-agents |
+| `data/tickets-<profile>.json` | Local ticket stores for `TICKETS_BACKEND=file` and the ticket board (`npm run tickets-web`); each seeded with sample tickets |
 | `mcp-server/` | MCP server: `search_kb`, `get_article`, `list_categories`, `create_ticket`, `list_tickets`, `get_ticket` |
-| `app/` | LangGraph.js agent: classify → answer / escalate (HITL) / status; LLM factory (Anthropic default, Azure OpenAI alternative) |
-| `eval/` | Eval runner |
+| `app/` | LangGraph.js agent: classify → answer / escalate (HITL) / status; LLM factory (Anthropic default, Azure OpenAI alternative); `src/server.ts` + `public/index.html` = the web chat |
+| `deploy/ec2/` | EC2 deployment: `user-data.sh` (first-boot install), `smartdesk.service` (systemd), `update.sh`, and the tutorial README |
+| `eval/` | Eval runner and one labelled question set per profile (`questions-<profile>.jsonl`) |
 
 ## Configuration
 | Variable | Required | Purpose |

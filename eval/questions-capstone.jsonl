@@ -1,0 +1,27 @@
+{"id": 1, "text": "When is the Thursday session?", "expected": "answer", "article": "course/schedule-and-sessions.md", "alt": ["course/questions-and-support.md"]}
+{"id": 2, "text": "What happens on Dec 20?", "expected": "answer", "article": "course/schedule-and-sessions.md"}
+{"id": 3, "text": "Is there a day-by-day plan I have to follow?", "expected": "answer", "article": "course/schedule-and-sessions.md"}
+{"id": 4, "text": "What are the five steps of the process?", "expected": "answer", "article": "course/the-process.md"}
+{"id": 5, "text": "Is there a Slack channel for questions?", "expected": "answer", "article": "course/questions-and-support.md"}
+{"id": 6, "text": "Do I have to invite the instructor as a collaborator?", "expected": "answer", "article": "course/questions-and-support.md"}
+{"id": 7, "text": "Which Python version should I use?", "expected": "answer", "article": "course/setup-model-key-and-python.md"}
+{"id": 8, "text": "Why does the PDF say not to use Python 3.13?", "expected": "answer", "article": "course/setup-model-key-and-python.md"}
+{"id": 9, "text": "Can I use my own OpenAI key or a local model?", "expected": "answer", "article": "course/setup-model-key-and-python.md"}
+{"id": 10, "text": "I got rate limit exceeded during class, what should I do?", "expected": "answer", "article": "course/setup-model-key-and-python.md"}
+{"id": 11, "text": "What do I need to submit?", "expected": "answer", "article": "course/submission-and-demo-checklist.md", "alt": ["course/the-process.md"]}
+{"id": 12, "text": "What must the six-minute demo show?", "expected": "answer", "article": "course/submission-and-demo-checklist.md"}
+{"id": 13, "text": "Can I do my own project instead?", "expected": "answer", "article": "course/own-idea-and-baseline-rubric.md"}
+{"id": 14, "text": "Is there a bonus for own projects?", "expected": "answer", "article": "course/own-idea-and-baseline-rubric.md"}
+{"id": 15, "text": "When do I get the reference solutions?", "expected": "answer", "article": "course/reference-solutions-and-examples.md"}
+{"id": 16, "text": "How many projects can I pick from?", "expected": "answer", "article": "project/four-patterns.md"}
+{"id": 17, "text": "Which projects use pattern A?", "expected": "answer", "article": "project/four-patterns.md"}
+{"id": 18, "text": "Why must the QA score be computed in code?", "expected": "answer", "article": "project/project-3-call-center.md"}
+{"id": 19, "text": "What do I need for SmartDesk beyond the program key?", "expected": "answer", "article": "project/project-5-smartdesk.md"}
+{"id": 20, "text": "Can I build Creative Studio on AWS instead of Google Cloud?", "expected": "answer", "article": "project/project-6-creative-studio.md"}
+{"id": 21, "text": "Is DALL-E 3 still available?", "expected": "answer", "article": "project/stack-2026-reality-check.md", "alt": ["project/project-2-contentblitz.md"]}
+{"id": 22, "text": "How long does the Alpha Vantage key take?", "expected": "answer", "article": "project/services-and-signups.md", "alt": ["project/project-1-finnie.md"]}
+{"id": 23, "text": "What is the exact submission deadline date?", "expected": "escalate", "note": "model gate: the submission article says only that IK emails the date"}
+{"id": 24, "text": "Can I work in a pair with a friend?", "expected": "escalate"}
+{"id": 25, "text": "What is the pass mark and who grades it?", "expected": "escalate", "note": "model gate: adjacent chunks mention grading"}
+{"id": 26, "text": "Does IK give us Google Cloud credits?", "expected": "escalate", "note": "model gate: the #6 article mentions billing and trial credit"}
+{"id": 27, "text": "Why is my LangGraph interrupt not resuming in my code?", "expected": "escalate", "note": "model gate: #4 article mentions the interrupt; the model must say insufficient (it is a debugging question about the learner's own code)"}

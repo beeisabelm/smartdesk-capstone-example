@@ -1,0 +1,24 @@
+{
+  "name": "copilot",
+  "assistantName": "Agent Desk",
+  "orgName": "the copilot-cli-knowledge-agents repository",
+  "domain": "knowledge-agents guide",
+  "audience": "user",
+  "team": "the repository maintainer",
+  "scope": "the 13 GitHub Copilot CLI knowledge agents (sales, security, product management, operations, design, human resources, data, engineering, marketing, legal, finance, productivity, customer support): what each agent does, its workflows and checklists",
+  "ticketNoun": "request for the maintainer",
+  "categories": [
+    "agent-content",
+    "extension"
+  ],
+  "kbDir": "../copilot-cli-knowledge-agents/.github/agents",
+  "ticketsFile": "./data/tickets-copilot.json",
+  "emailPrompt": "What's your email?",
+  "banner": "Agent Desk — guide to the copilot-cli-knowledge-agents repository.",
+  "routeHint": "Questions about Copilot CLI knowledge agents and their playbooks: sales outreach, security review, product management, design, HR, data, engineering, marketing, legal, finance, productivity, customer support.",
+  "suggestions": [
+    "What does the security agent do?",
+    "Which agent helps with sales outreach?",
+    "How do I add a new agent?"
+  ]
+}
