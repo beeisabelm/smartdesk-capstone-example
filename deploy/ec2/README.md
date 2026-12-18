@@ -39,7 +39,7 @@ EC2 → **Instances** → **Launch instances**. Fill the wizard top to bottom:
 | Name and tags | `smartdesk-demo` | shows in the instance list and the video |
 | Application and OS Images | **Quick Start → Amazon Linux**, AMI = *Amazon Linux 2023* (the default), 64-bit x86 | has `dnf`, Node 22 packages and EC2 Instance Connect preinstalled |
 | Instance type | `t2.xlarge` (what the IK lab prescribes; 4 vCPU, 16 GB — `npm ci` takes ~1 min). Anything down to a micro works; user data adds swap | LangChain + LangGraph install is the heavy part |
-| Key pair (login) | **Proceed without a key pair** | we connect from the browser; Instance Connect pushes a one-time key |
+| Key pair (login) | **Create new key pair** → `smartdesk`, RSA, .pem (downloads once; keep it) — or pick it if it exists | SSH from your own machine. (EC2 Instance Connect — the browser SSH — is denied on the IK lab account: `SendSSHPublicKey`. Personal accounts can use it instead and skip the key pair.) |
 | Network settings | keep the default VPC/subnet, **Auto-assign public IP: Enable** | the browser-based connect and your users need a public IPv4 |
 | Firewall (security groups) | *Create security group*: ✔ **Allow SSH traffic from Anywhere**, ✔ **Allow HTTP traffic from the internet** | SSH for Instance Connect, HTTP for the chat. (Lock SSH to the EC2 Instance Connect prefix list for anything that lives longer than a demo.) |
 | Configure storage | 8 GiB gp3 (default) | plenty |
@@ -50,20 +50,26 @@ EC2 → **Instances** → **Launch instances**. Fill the wizard top to bottom:
 📸 _screenshot checkpoints for the video:_ the filled Network settings panel (two checkboxes), the User data box with
 the script pasted, the green "Successfully initiated launch" banner, the instance row turning **Running / 2/2 checks**.
 
-## 2. Watch it build (optional, good on camera)
+## 2. SSH in and watch it build (optional, good on camera)
 
-Select the instance → **Connect** → tab **EC2 Instance Connect** → user `ec2-user` → **Connect**. A terminal opens in
-a new browser tab. Then:
+```powershell
+# Windows PowerShell (Mac/Linux: chmod 400 smartdesk.pem instead of icacls)
+cd <folder with smartdesk.pem>
+icacls .\smartdesk.pem /inheritance:r /grant:r "$env:USERNAME:R"
+ssh -i .\smartdesk.pem ec2-user@<public-ip>
+```
+(On an account where EC2 Instance Connect is allowed: select the instance → **Connect** → *EC2 Instance Connect* →
+**Connect** opens the same shell in a browser tab, no key pair needed.) Then:
 
 ```bash
 sudo tail -f /var/log/smartdesk-setup.log      # Ctrl-C when you see "== SmartDesk setup finished"
 ```
 
-Five minutes on a t3.small. The last lines show the service running and `/ping` answering `Unhealthy … Model not
+About two minutes on a t2.xlarge. The last lines show the service running and `/ping` answering `Unhealthy … Model not
 configured` — expected: the key is not there yet.
 
-If **Connect** is greyed out or fails: the instance needs a public IP (step 1) and inbound SSH from the EC2 Instance
-Connect service (the "Allow SSH from Anywhere" box covers it). Full checklist: the AWS page
+If `ssh` says "Permission denied (publickey)": wrong .pem for this instance's key pair (a key pair can only be attached at
+launch). "UNPROTECTED PRIVATE KEY FILE": run the `icacls`/`chmod` line. Full checklist: the AWS page
 [Connect to your Linux instance](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-to-linux-instance.html)
 and [EC2 Instance Connect prerequisites](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-connect-prerequisites.html).
 
@@ -76,7 +82,7 @@ no restart needed.)
 
 ## 4. Put the key on the instance
 
-In the Instance Connect terminal:
+In the SSH session:
 
 ```bash
 nano /opt/smartdesk/.env
@@ -96,7 +102,8 @@ answer: AWS Secrets Manager + an instance role — one slide, not this demo.)
 
 ## 5. Demo it
 
-Reload `http://<public-ip>/` — green dot. Run the DEMO_SCRIPT beats in the web UI:
+Reload `http://<public-ip>/` — green dot. Run the DEMO_SCRIPT beats in the web UI (the program key is shared and
+small: beats 1–3 are four model calls; the confirm click and the status check are cheap):
 
 1. *How many sick days do I get a year?* → answer with the **Leave policy** source chip. Tick **Show reasoning**:
    route → classify → search_kb → confidence → gate2.
@@ -139,5 +146,6 @@ an Elastic IP changes its public IP on the next start.
 | Header says *Model not configured* after you added the key | Service not restarted, or the key line still starts with `#`. `grep -n API_KEY /opt/smartdesk/.env` then `sudo systemctl restart smartdesk`. |
 | `npm ci` killed / setup log stops | Out of memory on a micro: `free -m`; swap missing → rerun the swap lines from user-data, then `sudo -u ec2-user npm ci` in `/opt/smartdesk`. |
 | Model 429 / quota in the chat | The program key is shared by the cohort — wait a few minutes; the UI shows the error and keeps the session. |
-| Instance Connect: "Failed to connect" | No public IP, or SSH not open to the Instance Connect range. Browser-based connect needs IPv4. |
+| Instance Connect: "SendSSHPublicKey" failed | IAM on the lab account denies it → key pair + `ssh` (steps 1–2). Personal accounts: needs a public IP and SSH open to the Instance Connect range. |
+| Launch wizard says "Unable to load content" | Only the page's text fallback; the wizard renders in a frame below it. Scroll; hard-refresh if truly blank. |
 | `git clone` failed in the setup log | Repo private or URL wrong → fix `REPO_URL`; rerun: `sudo bash -c 'cd /opt && rm -rf smartdesk && …'` or simply terminate and launch again (it is a 10-minute instance). |

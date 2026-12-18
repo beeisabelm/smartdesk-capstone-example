@@ -8,10 +8,10 @@ Pre-record the five-minute `npm ci` wait and cut it to a 5-second time-lapse. Ev
 | 1 | 0:00 | Slide: the ASCII diagram from `deploy/ec2/README.md` | "SmartDesk is a LangGraph agent with its own MCP servers. Today it gets a web front and a public address: one EC2 instance, nothing else." |
 | 2 | 0:25 | Repo: `app/src/server.ts` (first 12 comment lines), `app/public/index.html` scrolled once | "The REPL became an HTTP server — four routes. The chat page is one HTML file. Same graph, same MCP clients; only the front changed." |
 | 3 | 0:55 | EC2 console → Launch instances; fill Name, AMI (default AL2023), type | "Amazon Linux 2023 — Node 22 and the browser SSH client come with it." |
-| 4 | 1:20 | Key pair → *Proceed without a key pair*; Network: tick SSH-anywhere and HTTP | "No key pair: Instance Connect pushes a one-time key from the browser. Port 80 is the only thing the public sees." |
+| 4 | 1:20 | Key pair → *smartdesk* (created beforehand); Network: tick SSH-anywhere and HTTP | "A key pair, because this lab account blocks the browser SSH — the realistic case. Port 80 is the only thing the public sees." |
 | 5 | 1:45 | Advanced details → User data: paste `deploy/ec2/user-data.sh`; hover the `REPO_URL` line | "User data runs once on first boot: Node, git, clone, build, systemd. Notice what is *not* in it — the model key." |
 | 6 | 2:05 | Launch → instance row → Running | time-lapse |
-| 7 | 2:15 | Connect → EC2 Instance Connect → terminal; `sudo tail -f /var/log/smartdesk-setup.log` | "A shell in the browser. The build log is here… and it ends with the service up and `/ping` saying the model isn't configured." |
+| 7 | 2:15 | PowerShell: `ssh -i smartdesk.pem ec2-user@IP`; `sudo tail -n 30 /var/log/smartdesk-setup.log` | "SSH with the key pair. The build log is here… and it ends with the service up and `/ping` saying the model isn't configured." |
 | 8 | 2:45 | Open `http://IP/` → red dot, *Model not configured* | "The page is already live — front, MCP servers, knowledge bases. Only the model call is missing. That's deliberate." |
 | 9 | 3:00 | Terminal: `nano /opt/smartdesk/.env`, uncomment the key (blur it), save; `sudo systemctl restart smartdesk`; `curl localhost/ping` | "Secrets go on the box by hand, in a file only this user can read — never in user data, which any process can fetch from the metadata service." |
 | 10 | 3:35 | Reload → green dot; ask *How many sick days do I get a year?*; tick *Show reasoning* | "Answer with its source. The reasoning panel is the audit trace: route, classify, retrieval score, the two gates." |
@@ -24,7 +24,8 @@ Pre-record the five-minute `npm ci` wait and cut it to a 5-second time-lapse. Ev
 | 17 | 6:45 | Console: Instance state → Terminate | "Terminate when you're done. On the lab account the Stop button in the Lab Control Panel wipes everything — record first." |
 
 ## Do / don't
-- Blur or cut the key paste (beat 9). Blur the account id in the console header.
+- Blur or cut the key paste (beat 9). Blur the account id in the console header, instance ids and IPs.
+- Dec 17 dry run: the whole path worked on the IK lab (t2.xlarge; CloudShell and Instance Connect denied; key pair + ssh). Four model turns were enough for beats 10–12 — keep it there, the key is shared.
 - Keep the URL bar visible in beats 8, 10, 12 — the public IP is the proof.
 - If `npm ci` fails on camera (memory), say so and cut to the pre-recorded run; the README troubleshooting row covers it.
 - Don't show the profile selector unless asked; auto-routing is a detail for the Q&A.

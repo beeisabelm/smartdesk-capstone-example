@@ -1,6 +1,6 @@
 # Knowledge base — Capstone course support (profile `capstone`)
 
-Articles about the "Capstone: Enterprise Multi-Agent System" course, written from the syllabus, the Dec 13 deck, the Instructor Reference and the Capstone Notes PDF (Dec 12, 2026). Two categories: `course/` (logistics, setup, submission, own idea, references) and `project/` (the four patterns, the six projects, the 2026 stack check, signups).
+Articles about the "Capstone: Enterprise Multi-Agent System" course, written from the syllabus, the Dec 13 deck, the Instructor Reference and the Capstone Notes PDF (Dec 12, 2026). Two categories: `course/` (logistics, setup, submission, own idea, references) and `project/` (the four patterns, the six projects, the 2026 stack check, signups, deploying on the course AWS lab).
 
 Run with `SMARTDESK_PROFILE=capstone` (see the README). Update an article when the course changes; the server re-indexes at start.
 

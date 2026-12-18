@@ -25,3 +25,5 @@
 {"id": 25, "text": "What is the pass mark and who grades it?", "expected": "escalate", "note": "model gate: adjacent chunks mention grading"}
 {"id": 26, "text": "Does IK give us Google Cloud credits?", "expected": "escalate", "note": "model gate: the #6 article mentions billing and trial credit"}
 {"id": 27, "text": "Why is my LangGraph interrupt not resuming in my code?", "expected": "escalate", "note": "model gate: #4 article mentions the interrupt; the model must say insufficient (it is a debugging question about the learner's own code)"}
+{"id": 28, "text": "How do I deploy my project on the course AWS lab?", "expected": "answer", "article": "project/deploy-on-aws-ec2.md"}
+{"id": 29, "text": "How do I redeploy after I push a change?", "expected": "answer", "article": "project/deploy-on-aws-ec2.md"}
