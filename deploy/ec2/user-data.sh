@@ -56,6 +56,11 @@ if [ ! -f .env ]; then
   chmod 600 .env
 fi
 mkdir -p data && chown ec2-user:ec2-user data
+# Public URL for the Streamlit sidebar links: the instance's public IP from IMDSv2 (falls back to the private one).
+TOK=$(curl -s -X PUT -H "X-aws-ec2-metadata-token-ttl-seconds: 60" http://169.254.169.254/latest/api/token || true)
+PUB=$(curl -s -H "X-aws-ec2-metadata-token: $TOK" http://169.254.169.254/latest/meta-data/public-ipv4 || true)
+echo "SMARTDESK_PUBLIC_URL=http://${PUB:-127.0.0.1}" > data/ui.env
+chown ec2-user:ec2-user data/ui.env
 
 # 5. systemd: the agent on port 80 (CAP_NET_BIND_SERVICE lets a non-root user bind a low port) and the Streamlit UI on 8501.
 install -m 644 deploy/ec2/smartdesk.service /etc/systemd/system/smartdesk.service

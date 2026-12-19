@@ -19,6 +19,9 @@ import streamlit as st
 
 # Where the Node server is. Local dev: `npm run web` listens on 8080. On the EC2 box the systemd unit sets :80.
 API = os.environ.get("SMARTDESK_URL", "http://localhost:8080").rstrip("/")
+# Where the *viewer's browser* can reach that server. On the box the backend is 127.0.0.1:80 (internal) while the
+# viewer uses http://<public-ip>/ — set SMARTDESK_PUBLIC_URL there; locally the two are the same.
+PUBLIC = os.environ.get("SMARTDESK_PUBLIC_URL", API).rstrip("/")
 TOKEN = os.environ.get("API_TOKEN")  # optional bearer token, if the server has API_TOKEN set
 HEADERS = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
 
@@ -56,7 +59,7 @@ with st.sidebar:
     st.title("SmartDesk")
     st.caption("Streamlit front end · same backend as the HTML page and the terminal")
     st.caption("This client is the chat only. The other pages live on the Node server:")
-    st.markdown(" · ".join(f"[{n}]({API}{path})" for n, path in [("tickets", "/tickets/"), ("pipeline", "/pipeline"), ("ops", "/ops"), ("studio", "/studio")]))
+    st.markdown(" · ".join(f"[{n}]({PUBLIC}{path})" for n, path in [("tickets", "/tickets/"), ("pipeline", "/pipeline"), ("ops", "/ops"), ("studio", "/studio")]))
     try:
         ps = profiles()
         names = [p["name"] for p in ps]
@@ -74,10 +77,13 @@ with st.sidebar:
         st.error(f"Can't reach the backend: {e}")
         ps = []
     show_trace = st.toggle("Show reasoning", value=False)
-    st.caption(f"Session id: `{st.session_state.session_id}`")
-    join = st.text_input("Join a session (paste the HTML page's id)", key="join_id", disabled=st.session_state.started)
-    if join and not st.session_state.started:
+    # Join first, caption second: the caption must show the joined id in the same rerun (Streamlit draws top-down).
+    join = st.text_input("Join a session (paste the HTML page's id)", key="join_id", disabled=st.session_state.started,
+                         help="Paste the id from the HTML chat page and press Enter — before the first message.")
+    if join and not st.session_state.started and join.strip() != st.session_state.session_id:
         st.session_state.session_id = join.strip()
+        st.rerun()
+    st.caption(f"Session id: `{st.session_state.session_id}`")
     if st.button("New chat"):
         for k in ("session_id", "messages", "started", "join_id"):
             st.session_state.pop(k, None)
@@ -96,7 +102,7 @@ if not st.session_state.messages and ps:
 for m in st.session_state.messages:
     with st.chat_message("user" if m["role"] == "user" else "assistant"):
         # the server writes board links as a bare "/tickets/" — on :8501 that path is not a page, so point it at the Node server
-        st.markdown(m["text"].replace("/tickets/", f"[{API}/tickets/]({API}/tickets/)"))
+        st.markdown(m["text"].replace("/tickets/", f"[{PUBLIC}/tickets/]({PUBLIC}/tickets/)"))
         if m["role"] == "bot":
             if m.get("sources"):
                 st.caption("📄 " + " · ".join(m["sources"]))

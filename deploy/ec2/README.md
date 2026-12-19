@@ -142,6 +142,7 @@ an Elastic IP changes its public IP on the next start.
 | `/opt/smartdesk/data/tickets-*.json` | the tickets — survive restarts, die with the instance |
 | `/etc/systemd/system/smartdesk.service` | runs `node app/dist/server.js` as `ec2-user` on port 80 (`CAP_NET_BIND_SERVICE`), restarts on failure |
 | `/etc/systemd/system/smartdesk-ui.service` | Streamlit on 8501 (`ui/.venv`), talks to 127.0.0.1:80 |
+| `/opt/smartdesk/data/ui.env` | `SMARTDESK_PUBLIC_URL=http://<public-ip>` — written from the instance metadata by user-data and `update.sh`; the Streamlit sidebar links use it |
 | `/opt/smartdesk/data/checkpoints.sqlite` | conversations (SqliteSaver) — survive restarts, die with the instance; `backup.sh` tars `data/` |
 | `/var/log/smartdesk-setup.log` | the user-data run |
 | `journalctl -u smartdesk` | the app's logs (one `[audit]`-style trace per turn is in the API response; errors here) |
