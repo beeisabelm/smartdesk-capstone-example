@@ -118,6 +118,7 @@
   let state = load() ?? { sessionId: null, messages: [] };
 
   function load() { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } }
+  function authHeader() { const t = sessionStorage.getItem("smartdesk.token"); return t ? { authorization: "Bearer " + t } : {}; }
   function save() { try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch {} }
 
   // ---- rendering ---------------------------------------------------------------------------------
@@ -189,7 +190,9 @@
   // ---- network -----------------------------------------------------------------------------------
   async function loadProfiles() {
     try {
-      const r = await fetch("/api/profiles"); const j = await r.json();
+      const r = await fetch("/api/profiles", { headers: authHeader() });
+      if (r.status === 401) { sessionStorage.setItem("smartdesk.token", prompt("This server needs an API token:") || ""); return loadProfiles(); }
+      const j = await r.json();
       profiles = j.profiles; current = profiles[0];
       const sel = $("profileSelect");
       if (profiles.length > 1) {
@@ -201,7 +204,7 @@
       }
       $("logo").textContent = initials(); document.title = profiles.length > 1 ? "SmartDesk" : current.assistantName;
       $("dot").classList.remove("off");
-      const ping = await (await fetch("/ping")).json();
+      const ping = await (await fetch("/ping", { headers: authHeader() })).json();
       if (ping.status !== "Healthy") { $("subtitle").textContent = ping.reason || "Not ready"; $("dot").classList.add("off"); }
     } catch (e) { $("subtitle").textContent = "Can't reach the server"; $("dot").classList.add("off"); }
   }
@@ -215,8 +218,9 @@
     try {
       const body = { sessionId: state.sessionId, message: text };
       if (!state.sessionId) body.profile = pinned;
-      const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json", ...authHeader() }, body: JSON.stringify(body) });
       const j = await r.json();
+      if (r.status === 401) { sessionStorage.setItem("smartdesk.token", prompt("This server needs an API token:") || ""); throw new Error("token needed — try again"); }
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       state.sessionId = j.sessionId;
       const m = { role: "bot", reply: j.reply, profile: j.profile, sources: j.sources, trace: j.trace, interrupt: j.interrupt };

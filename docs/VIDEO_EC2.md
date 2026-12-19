@@ -1,7 +1,7 @@
 # Video: "SmartDesk on EC2 in ten minutes" — shot list (target 7–8 min final cut)
 
 Record at 1080p, browser zoom 125 %, terminal font 18 pt. Two browser windows: AWS console (left), the chat (right).
-Pre-record the five-minute `npm ci` wait and cut it to a 5-second time-lapse. Everything else is one take per beat.
+Pre-record the five-minute `npm ci` wait and cut it to a 5-second time-lapse. Everything else is one take per shot.
 
 | # | Clock | On screen | Say (one breath each) |
 |---|---|---|---|
@@ -24,9 +24,9 @@ Pre-record the five-minute `npm ci` wait and cut it to a 5-second time-lapse. Ev
 | 17 | 6:45 | Console: Instance state → Terminate | "Terminate when you're done. On the lab account the Stop button in the Lab Control Panel wipes everything — record first." |
 
 ## Do / don't
-- Blur or cut the key paste (beat 9). Blur the account id in the console header, instance ids and IPs.
-- Dec 17 dry run: the whole path worked on the IK lab (t2.xlarge; CloudShell and Instance Connect denied; key pair + ssh). Four model turns were enough for beats 10–12 — keep it there, the key is shared.
-- Keep the URL bar visible in beats 8, 10, 12 — the public IP is the proof.
+- Blur or cut the key paste (shot 9). Blur the account id in the console header, instance ids and IPs.
+- Rehearsed once end to end on a t2.xlarge (key pair + ssh; some lab accounts deny CloudShell and Instance Connect). Four model turns are enough for shots 10–12 — keep it there if the key is rate-limited.
+- Keep the URL bar visible in shots 8, 10, 12 — the public IP is the proof.
 - If `npm ci` fails on camera (memory), say so and cut to the pre-recorded run; the README troubleshooting row covers it.
 - Don't show the profile selector unless asked; auto-routing is a detail for the Q&A.
 

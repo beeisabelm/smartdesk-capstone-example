@@ -1,0 +1,19 @@
+[Unit]
+Description=SmartDesk Streamlit front end (talks to the Node server over HTTP)
+After=network-online.target smartdesk.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/opt/smartdesk
+Environment=SMARTDESK_URL=http://127.0.0.1:80
+# If API_TOKEN is set in /opt/smartdesk/.env, add it here too:  Environment=API_TOKEN=...
+ExecStart=/opt/smartdesk/ui/.venv/bin/streamlit run ui/streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

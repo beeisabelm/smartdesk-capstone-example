@@ -30,6 +30,8 @@ export interface Ticket {
 export interface TicketBackend {
   create(input: TicketInput): Promise<Ticket>;
   listByEmail(email: string): Promise<Ticket[]>;
+  /** Every ticket, newest first (the board and the KB Studio); backends that cannot list everything may omit it. */
+  listAll?(): Promise<(Ticket & { email: string })[]>;
   get(id: string): Promise<Ticket | null>;
 }
 
@@ -46,7 +48,7 @@ export function validateInput(i: TicketInput): void {
   if (!cats.includes(i.category)) throw new TicketError(`Category must be one of: ${cats.join(", ")}.`, "validation");
 }
 
-/** In-memory backend. Set MEMORY_FAIL=1 to simulate an outage (OPS-2 tests, demo failure beat). */
+/** In-memory backend. Set MEMORY_FAIL=1 to simulate an outage (OPS-2 tests, the demo failure scenario). */
 export class MemoryBackend implements TicketBackend {
   private seq = 0;
   private tickets: (Ticket & { email: string })[] = [];
@@ -68,6 +70,7 @@ export class MemoryBackend implements TicketBackend {
   }
   /** Test helper: add a comment to simulate the help desk responding. */
   comment(id: string, text: string) { const t = this.tickets.find((x) => x.id === id); if (t) t.lastComment = text; }
+  async listAll(): Promise<(Ticket & { email: string })[]> { return this.tickets.slice().reverse(); }
 }
 const strip = ({ email: _e, ...t }: Ticket & { email: string }): Ticket => t;
 
@@ -115,6 +118,39 @@ export class FileBackend implements TicketBackend {
 }
 
 /** GitHub Issues backend. Tickets are issues labelled `helpdesk` + category; the body starts with "Employee: <email>". */
+/**
+ * SQLite backend (node:sqlite, built into Node 22.13+; no package). Same interface as the file backend, but a real
+ * database: concurrent writers are safe, and "move it to RDS" is the same class shape with a Postgres driver.
+ * TICKETS_BACKEND=sqlite  TICKETS_DB=./data/tickets.sqlite
+ */
+export class SqliteBackend implements TicketBackend {
+  private db: any;
+  constructor(private readonly file = process.env.TICKETS_DB ?? "./data/tickets.sqlite") {}
+  private async open() {
+    if (this.db) return this.db;
+    const { DatabaseSync } = await import("node:sqlite" as string);
+    const fs = await import("node:fs"); const path = await import("node:path");
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    this.db = new DatabaseSync(this.file);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS tickets (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, email TEXT, summary TEXT, category TEXT, priority TEXT, state TEXT, createdAt TEXT, lastComment TEXT)`);
+    return this.db;
+  }
+  private row = (r: any): Ticket & { email: string } => ({ id: r.id, url: `sqlite://${this.file}#${r.id}`, state: r.state, summary: r.summary, category: r.category, priority: r.priority ?? undefined, createdAt: r.createdAt, email: r.email, ...(r.lastComment ? { lastComment: r.lastComment } : {}) });
+  async create(input: TicketInput): Promise<Ticket> {
+    validateInput(input);
+    const db = await this.open();
+    const n = (db.prepare("SELECT COALESCE(MAX(n),0)+1 AS n FROM tickets").get() as any).n;
+    const t = { id: `DB-${n}`, email: input.email.toLowerCase(), summary: input.summary, category: input.category, priority: input.priority ?? null, state: "open", createdAt: new Date().toISOString() };
+    db.prepare("INSERT INTO tickets (id,email,summary,category,priority,state,createdAt) VALUES (?,?,?,?,?,?,?)").run(t.id, t.email, t.summary, t.category, t.priority, t.state, t.createdAt);
+    return strip(this.row(t));
+  }
+  async listByEmail(email: string): Promise<Ticket[]> { const db = await this.open(); return db.prepare("SELECT * FROM tickets WHERE email = ? ORDER BY n DESC").all(email.toLowerCase()).map((r: any) => strip(this.row(r))); }
+  async get(id: string): Promise<Ticket | null> { const db = await this.open(); const r = db.prepare("SELECT * FROM tickets WHERE id = ?").get(id); return r ? strip(this.row(r)) : null; }
+  async comment(id: string, text: string): Promise<void> { const db = await this.open(); if (!db.prepare("UPDATE tickets SET lastComment = ? WHERE id = ?").run(text, id).changes) throw new TicketError(`No ticket ${id}`, "not_found"); }
+  async setState(id: string, state: "open" | "closed"): Promise<void> { const db = await this.open(); if (!db.prepare("UPDATE tickets SET state = ? WHERE id = ?").run(state, id).changes) throw new TicketError(`No ticket ${id}`, "not_found"); }
+  async listAll(): Promise<(Ticket & { email: string })[]> { const db = await this.open(); return db.prepare("SELECT * FROM tickets ORDER BY n DESC").all().map((r: any) => this.row(r)); }
+}
+
 export class GitHubBackend implements TicketBackend {
   private readonly base: string;
   constructor(private readonly repo: string, private readonly token: string, private readonly fetchImpl: typeof fetch = fetch) {
@@ -166,6 +202,7 @@ export function backendFromEnv(env = process.env): TicketBackend {
   const kind = env.TICKETS_BACKEND ?? "github";
   if (kind === "memory") return new MemoryBackend();
   if (kind === "file") return new FileBackend(env.TICKETS_FILE);
+  if (kind === "sqlite") return new SqliteBackend(env.TICKETS_DB);
   if (!env.TICKETS_REPO || !env.GITHUB_TOKEN) throw new TicketError("TICKETS_REPO and GITHUB_TOKEN are required for the github backend (or set TICKETS_BACKEND=file for a local JSON file, or memory).", "auth");
   return new GitHubBackend(env.TICKETS_REPO, env.GITHUB_TOKEN);
 }

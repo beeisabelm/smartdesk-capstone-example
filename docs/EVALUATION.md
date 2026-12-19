@@ -53,15 +53,18 @@ npm run eval -- --live  # also calls the model for grounding/self-check (needs A
 ```
 
 `eval/run.ts` calls the MCP tools directly for retrieval metrics (no model), then the graph for routing and escalation.
+`KB_RETRIEVER=vector|hybrid npm run eval` writes `eval/results-<profile>-<mode>.md` so modes compare row by row; the
+embedding cache (`<kb>/.index.json`) is built on the first run (≈ one call per chunk, then one per question).
 
 ## 4. Results
 
 | Run | Date | hit@1 | hit@3 | Esc. recall (gate 1) | False esc. (gate 1) | Routing | p50 |
 |---|---|---|---|---|---|---|---|
-| Baseline: BM25, title +2.0 / tag +1.0, τ=0.35, K=6 on absolute score | 2026-12-12 | 0.88 (14/16) | 1.00 | 0.25 (1/4) | 0.00 | — | — |
-| + stop words (`when`, `here`, …) and crude singularisation; title +1.5 / tag +1.5 | 2026-12-12 | 1.00 (16/16) | 1.00 | 1.00 (3/3)¹ | 0.06 (1/16) | — | — |
-| + confidence normalised per query term (K=2.5), τ=0.45 | 2026-12-12 | 1.00 | 1.00 | 1.00 (3/3) | 0.00 | _needs `--live`_ | _needs `--live`_ |
-| + hybrid (bonus) | | | | | | | |
+| Baseline: BM25, title +2.0 / tag +1.0, τ=0.35, K=6 on absolute score | v1 | 0.88 (14/16) | 1.00 | 0.25 (1/4) | 0.00 | — | — |
+| + stop words (`when`, `here`, …) and crude singularisation; title +1.5 / tag +1.5 | v1 | 1.00 (16/16) | 1.00 | 1.00 (3/3)¹ | 0.06 (1/16) | — | — |
+| + confidence normalised per query term (K=2.5), τ=0.45 | v1 | 1.00 | 1.00 | 1.00 (3/3) | 0.00 | _needs `--live`_ | _needs `--live`_ |
+| `KB_RETRIEVER=vector` (text-embedding-3-small, cosine) — run `KB_RETRIEVER=vector npm run eval` | _fill_ | | | | | | |
+| `KB_RETRIEVER=hybrid` (RRF k=60 of BM25 + vector) — run `KB_RETRIEVER=hybrid npm run eval` | _fill_ | | | | | | |
 
 ¹ Item 17 (monitor flicker) was reclassified as a model-gate case: the equipment article legitimately matches on its `monitor` tag, so gate 1 cannot catch it; the self-check must. Gate-1 recall is therefore measured on the three hard gaps (parking, gym, visa).
 

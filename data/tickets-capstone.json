@@ -30,7 +30,7 @@
     "createdAt": "2026-12-12T19:40:00Z",
     "email": "tom.w@example.com",
     "priority": "medium",
-    "lastComment": "Instructor: the previous notes say 'Vertex AI provided by the program' \u2014 asking IK what exactly is provisioned."
+    "lastComment": "Instructor: the previous notes say 'Vertex AI provided by the program' — asking IK what exactly is provisioned."
   },
   {
     "id": "LOCAL-4",
@@ -52,7 +52,7 @@
     "createdAt": "2026-12-12T20:30:00Z",
     "email": "dev.k@example.com",
     "priority": "high",
-    "lastComment": "Instructor: shared program key; wait 5\u201310 minutes. Closed \u2014 worked after the break."
+    "lastComment": "Instructor: shared program key; wait 5–10 minutes. Closed — worked after the break."
   },
   {
     "id": "LOCAL-6",
@@ -73,17 +73,27 @@
     "createdAt": "2026-12-12T21:20:00Z",
     "email": "maria.l@example.com",
     "priority": "low",
-    "lastComment": "Instructor: yes \u2014 any model you have access to; name it in the README. (Now also in the knowledge base.)"
+    "lastComment": "Instructor: yes — any model you have access to; name it in the README. (Now also in the knowledge base.)"
   },
   {
     "id": "LOCAL-8",
     "url": "file://./data/tickets-capstone.json#8",
     "state": "open",
-    "summary": "Reference solution for #3 \u2014 will it be the HuggingFace Space?",
+    "summary": "Reference solution for #3 — will it be the HuggingFace Space?",
     "category": "project",
     "createdAt": "2026-12-12T21:45:00Z",
     "email": "tom.w@example.com",
     "priority": "low",
     "lastComment": "Instructor: no, the Spaces are down; you get the repo on Thursday."
+  },
+  {
+    "id": "LOCAL-9",
+    "url": "file://C:\\Users\\beeis\\STICKY\\smartdesk-capstone-example\\data\\tickets-capstone.json#9",
+    "state": "open",
+    "summary": "Inquiry about using security agent for capstone project.",
+    "category": "project",
+    "priority": "medium",
+    "createdAt": "2026-12-19T17:14:29.346Z",
+    "email": "isabel@testcapstone.edu"
   }
 ]

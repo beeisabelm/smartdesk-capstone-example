@@ -125,6 +125,28 @@ export function buildIndex(chunks: Chunk[]): Index {
 
 /** BM25 (k1=1.5, b=0.75) with title (+1.5 per matching term) and tag (+1.5) boosts — tags are curated synonyms, so they weigh as much as the title. */
 export function search(index: Index, query: string, limit = 3): { hits: Hit[]; confidence: ConfidenceInputs } {
+  const { scored, q } = bm25Rank(index, query);
+  const top = scored.slice(0, Math.max(1, Math.min(10, limit)));
+  const hits: Hit[] = top.map(({ i, score }) => {
+    const c = index.chunks[i];
+    return { id: c.id, path: c.path, title: c.title, category: c.category, heading: c.heading, score: +score.toFixed(3), snippet: c.text.slice(0, 400) };
+  });
+  return { hits, confidence: confidenceFrom(scored, q) };
+}
+
+/** The gate-1 signals, from the BM25 rank list (used by every retrieval mode; see vectorIndex.ts). */
+export function confidenceFrom(scored: { score: number; titleMatch: boolean }[], q: string[]): ConfidenceInputs {
+  return {
+    topScore: scored[0]?.score ?? 0,
+    secondScore: scored[1]?.score ?? 0,
+    titleMatch: scored[0]?.titleMatch ?? false,
+    hits: scored.length,
+    queryTerms: q.length,
+  };
+}
+
+/** Every chunk with a BM25 score > 0, best first. */
+export function bm25Rank(index: Index, query: string): { scored: { i: number; score: number; titleMatch: boolean }[]; q: string[] } {
   const q = tokenize(query);
   const N = index.chunks.length;
   const scored: { i: number; score: number; titleMatch: boolean }[] = [];
@@ -144,21 +166,7 @@ export function search(index: Index, query: string, limit = 3): { hits: Hit[]; c
     if (score > 0) scored.push({ i, score, titleMatch });
   }
   scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, Math.max(1, Math.min(10, limit)));
-  const hits: Hit[] = top.map(({ i, score }) => {
-    const c = index.chunks[i];
-    return { id: c.id, path: c.path, title: c.title, category: c.category, heading: c.heading, score: +score.toFixed(3), snippet: c.text.slice(0, 400) };
-  });
-  return {
-    hits,
-    confidence: {
-      topScore: scored[0]?.score ?? 0,
-      secondScore: scored[1]?.score ?? 0,
-      titleMatch: scored[0]?.titleMatch ?? false,
-      hits: scored.length,
-      queryTerms: q.length,
-    },
-  };
+  return { scored, q };
 }
 
 export function getArticle(index: Index, rel: string): { title: string; category: string; text: string } | null {

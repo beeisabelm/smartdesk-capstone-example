@@ -89,7 +89,7 @@
     "id": "LOCAL-9",
     "url": "file://./data/tickets-nimbus.json#9",
     "state": "closed",
-    "summary": "Gym discount — is there a corporate rate?",
+    "summary": "Gym discount \u2014 is there a corporate rate?",
     "category": "hr",
     "createdAt": "2026-12-04T15:10:00Z",
     "email": "raj.patel@nimbusworks.example",
@@ -130,7 +130,7 @@
   },
   {
     "id": "LOCAL-13",
-    "url": "file://C:\\Users\\beeis\\STICKY\\smartdesk-capstone-example\\data\\tickets-nimbus.json#13",
+    "url": "file://./data/tickets-nimbus.json#13",
     "state": "open",
     "summary": "Inquiry about remaining vacation days.",
     "category": "hr",

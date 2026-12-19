@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartDesk — KB Studio</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root{--bg:#f4f6f9;--panel:#fff;--ink:#16202b;--muted:#5f6b7a;--line:#e3e8ee;--accent:#1f6feb;--ok:#1a7f4b;--warn:#b26a00;--bad:#c0392b;--chip:#eaf1fb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f141a;--panel:#161c24;--ink:#e8edf3;--muted:#93a0b0;--line:#26303c;--accent:#4f8ff7;--chip:#1c2a40}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}.lede{color:var(--muted);margin:0 0 16px}
+  .flow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;margin:0 0 18px}.st{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 12px}.st.on{background:var(--accent);color:#fff;border-color:var(--accent)}.st.done{border-color:var(--ok);color:var(--ok)}.arr{color:var(--muted)}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}select,button{font:inherit}select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  button{border:0;border-radius:10px;padding:9px 16px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}button.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}.card h3{margin:0 0 8px;font-size:15px}
+  .cand{display:grid;grid-template-columns:90px 70px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.cand:first-of-type{border-top:0}.cand small{color:var(--muted);display:block}
+  pre.art{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .verdict{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;background:var(--chip)}.v-APPROVED{color:var(--ok)}.v-NEEDS_REVISION{color:var(--warn)}
+  .trace{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);white-space:pre-wrap;margin-top:8px}
+  .muted{color:var(--muted);font-size:13px}a{color:var(--accent)}.err{color:var(--bad)}
+</style>
+</head>
+<body><main>
+<h1>KB Studio — turn answered tickets into articles</h1>
+<p class="lede">Pattern B inside SmartDesk: a pipeline with a critic loop and a human gate. The gap finder is code, the writer and critic are the model, the approval is you, and the publish step reloads the knowledge base so the next user gets an answer instead of a ticket.</p>
+<div class="flow"><span class="st" id="s1">1 gap finder</span><span class="arr">→</span><span class="st" id="s2">2 writer</span><span class="arr">→</span><span class="st" id="s3">3 critic ⟲</span><span class="arr">→</span><span class="st" id="s4">4 you approve</span><span class="arr">→</span><span class="st" id="s5">5 publish + reload</span></div>
+<div class="bar"><label>Desk <select id="profile"></select></label><button id="find">Find gaps</button><a class="muted" href="/">← chat</a><a class="muted" href="/ops">ops</a></div>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const stage=n=>{for(let i=1;i<=5;i++){const el=$('s'+i);el.className='st'+(i<n?' done':i===n?' on':'');}};
+const post=async(p,b)=>{const r=await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;};
+let thread=null;
+async function init(){const j=await (await fetch('/api/profiles')).json();$('profile').innerHTML=j.profiles.map(p=>`<option value="${esc(p.name)}">${esc(p.assistantName)} (${esc(p.name)})</option>`).join('');stage(1);}
+async function find(){$('find').disabled=true;$('out').innerHTML='<p class="muted">Scanning tickets against the knowledge base…</p>';
+ try{const j=await post('/api/studio/find',{profile:$('profile').value});stage(1);
+  $('out').innerHTML=`<div class="card"><h3>${j.candidates.length} gap${j.candidates.length===1?'':'s'} in <b>${esc(j.profile)}</b> <span class="muted">— tickets the team answered whose summary the KB cannot answer (confidence below τ)</span></h3>`+
+   (j.candidates.map(c=>`<div class="cand"><span>${esc(c.ticket.id)}</span><span class="muted">conf ${c.confidence.toFixed(2)}</span><span>${esc(c.ticket.summary)}<small>team: ${esc(c.ticket.lastComment)}${c.topHit?' · nearest article: '+esc(c.topHit):''}</small></span><button data-id="${esc(c.ticket.id)}">Draft article</button></div>`).join('')||'<p class="muted">Nothing to write: every answered ticket is covered.</p>')+'</div>';
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>draft(b.dataset.id));}
+ catch(e){$('out').innerHTML='<p class="err">'+esc(e.message)+'</p>';}$('find').disabled=false;}
+function render(v,title){const d=v.draft,ve=v.verdict;
+ return `<div class="card"><h3>${esc(title)} <span class="muted">· ${esc(v.thread)}</span></h3>`+(d?`<p><b>${esc(d.title)}</b> <span class="muted">→ ${esc(d.category)}/ · tags: ${esc(d.tags.join(', '))}</span></p><pre class="art">${esc(d.body)}</pre>`:'')+
+  (ve?`<p><span class="verdict v-${esc(ve.status)}">${esc(ve.status)}</span> accuracy ${ve.accuracy} · clarity ${ve.clarity} · format ${ve.format} · revisions ${v.revisions} <span class="muted">— ${esc(ve.notes)}</span></p>`:'')+
+  (v.awaitingApproval?`<p><button id="yes">Publish it</button> <button id="no" class="alt">Don't</button></p>`:'')+
+  (v.publishedPath?`<p class="v-APPROVED">Published <code>${esc(v.publishedPath)}</code> and reloaded the knowledge base. <a href="/" target="_blank">Ask the assistant the question now →</a></p>`:v.decision&&!v.awaitingApproval?'<p class="muted">Not published; nothing was written.</p>':'')+
+  `<div class="trace">${esc(v.trace.join('\n'))}</div></div>`;}
+async function draft(id){stage(2);$('out').insertAdjacentHTML('beforeend','<p class="muted" id="busy">Writer and critic are working (2–3 model calls)…</p>');
+ try{const v=await post('/api/studio/draft',{profile:$('profile').value,ticketId:id});thread=v.thread;$('busy').remove();stage(4);$('out').insertAdjacentHTML('beforeend',render(v,'Draft for '+id));
+  $('yes').onclick=()=>decide('yes');$('no').onclick=()=>decide('no');}
+ catch(e){$('busy')?.remove();$('out').insertAdjacentHTML('beforeend','<p class="err">'+esc(e.message)+'</p>');}}
+async function decide(d){document.querySelectorAll('#yes,#no').forEach(b=>b.disabled=true);
+ try{const v=await post('/api/studio/decide',{thread,decision:d});stage(d==='yes'?5:4);$('out').insertAdjacentHTML('beforeend',render(v,d==='yes'?'Published':'Cancelled'));}
+ catch(e){$('out').insertAdjacentHTML('beforeend','<p class="err">'+esc(e.message)+'</p>');}}
+$('find').onclick=find;init();
+</script>
+</main></body></html>

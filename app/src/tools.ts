@@ -17,11 +17,13 @@ function parse(result: any): any {
 export function makeTools(mcp: Client) {
   const call = async (name: string, args: Record<string, unknown>) => parse(await mcp.callTool({ name, arguments: args }));
   return {
-    searchKb: (query: string, limit = 3) => call("search_kb", { query, limit }) as Promise<{ hits: Hit[]; confidence: ConfidenceInputs }>,
+    searchKb: (query: string, limit = 3) => call("search_kb", { query, limit }) as Promise<{ hits: Hit[]; confidence: ConfidenceInputs; mode?: string }>,
     getArticle: (path: string) => call("get_article", { path }) as Promise<{ title: string; category: string; text: string }>,
     listCategories: () => call("list_categories", {}) as Promise<{ category: string; articles: string[] }[]>,
     createTicket: (t: { email: string; summary: string; description: string; category: string; priority?: string }) => call("create_ticket", t) as Promise<Ticket>,
     listTickets: (email: string) => call("list_tickets", { email }) as Promise<Ticket[]>,
+    listAllTickets: () => call("list_tickets", {}) as Promise<Ticket[]>,
+    reloadKb: () => call("reload_kb", {}) as Promise<{ chunks: number; articles: number }>,
     getTicket: (id: string) => call("get_ticket", { id }) as Promise<Ticket | null>,
   };
 }

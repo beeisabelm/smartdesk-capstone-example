@@ -62,3 +62,35 @@ test("FileBackend persists tickets across instances and supports status + commen
   assert.equal(await b.get("LOCAL-9"), null);
   assert.equal((await b.listByEmail("other@nimbus.example")).length, 0);
 });
+
+// ---- SQLite backend (node:sqlite) ----------------------------------------------------------------------------------
+import { SqliteBackend } from "../src/tickets.js";
+import { tmpdir } from "node:os";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+
+test("sqlite backend: create, list by email, comment, state — and the file survives a new instance", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "tk-")), "tickets.sqlite");
+  const a = new SqliteBackend(file);
+  const t = await a.create({ email: "Jane@x.example", summary: "Monitor flickers", description: "every few minutes", category: "it", priority: "medium" });
+  assert.match(t.id, /^DB-1$/);
+  await a.comment(t.id, "IT: swap the cable");
+  await a.setState(t.id, "closed");
+  const b = new SqliteBackend(file);                       // "restart": a fresh object on the same file
+  const [again] = await b.listByEmail("jane@x.example");
+  assert.equal(again.state, "closed"); assert.equal(again.lastComment, "IT: swap the cable");
+  assert.equal(await b.get("DB-9"), null);
+  await assert.rejects(() => b.comment("DB-9", "x"), /No ticket/);
+});
+
+// ---- the ticket board picks the files the agent writes --------------------------------------------------------------
+test("board files: TICKETS_FILE only replaces the board when one profile is active", async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.SMARTDESK_PROFILE = "nimbus,capstone"; process.env.TICKETS_FILE = "./data/tickets.json";
+    const mod = await import("../src/ticketsWeb.js?" + Date.now());   // fresh module: boards resolve at load
+    const boards = mod.boardsForTest();
+    assert.deepEqual(boards.map((b) => b.name), ["nimbus", "capstone"]);
+    assert.ok(boards.every((b) => /tickets-(nimbus|capstone)\.json$/.test(b.file)), "per-profile files, not the single TICKETS_FILE");
+  } finally { process.env = saved; }
+});

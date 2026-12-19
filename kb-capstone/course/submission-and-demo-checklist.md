@@ -1,12 +1,12 @@
 ---
 title: Submission and the demo checklist
 category: course
-tags: [submission, submit, zip, recording, video, demo, checklist, six beats, google form, keys, deadline]
+tags: [submission, submit, zip, recording, video, demo, checklist, six scenarios, google form, keys, deadline]
 updated: 2026-12-12
 ---
 # Submission and the demo checklist
 
-## What the demo must show (six beats, in this order)
+## What the demo must show (six scenarios, in this order)
 1. The problem and who it is for — one sentence.
 2. The architecture on one slide, naming your pattern.
 3. The happy path, briefly.

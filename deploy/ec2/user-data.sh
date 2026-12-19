@@ -2,7 +2,8 @@
 # SmartDesk on one EC2 instance (Amazon Linux 2023). Paste this whole file into the launch wizard:
 #   Launch an instance → Advanced details → User data.
 # It runs once, as root, on first boot: installs Node 22 + git, clones the repo into /opt/smartdesk, builds it,
-# and starts it as a systemd service on port 80. The ONLY thing you do afterwards is put your model key in
+# and starts two systemd services: the agent on port 80 and the Streamlit front end on port 8501 (open 8501 in the
+# security group as a custom TCP rule). The ONLY thing you do afterwards is put your model key in
 # /opt/smartdesk/.env (see deploy/ec2/README.md step 5) — never paste a key here: user data is readable from the
 # instance metadata by any process on the machine.
 #
@@ -15,8 +16,10 @@ set -euxo pipefail
 exec > >(tee -a /var/log/smartdesk-setup.log) 2>&1
 echo "== SmartDesk setup starting $(date -u)"
 
-# 1. Node 22 + git. AL2023 ships namespaced packages (node-22/npm-22); `alternatives` makes them the default `node`/`npm`.
+# 1. Node 22 + git (AL2023 ships namespaced packages; `alternatives` makes them the default `node`/`npm`), and
+#    Python for the Streamlit front end (python3.12 if the repo has it, else the system python3).
 dnf install -y nodejs22 nodejs22-npm git
+dnf install -y python3.12 python3.12-pip || dnf install -y python3 python3-pip
 alternatives --set node /usr/bin/node-22 || true
 alternatives --set npm /usr/bin/npm-22 || true
 node -v && npm -v
@@ -36,19 +39,29 @@ cd /opt/smartdesk
 sudo -u ec2-user npm ci --no-audit --no-fund
 sudo -u ec2-user npm run build
 
-# 4. .env: start from the example, pin the profiles, file-backed tickets (the board is served at /tickets/).
-#    The model key is added by hand afterwards (README step 5). The app reads this file itself; systemd does not.
+# 3b. Streamlit front end in its own venv (ui/.venv) — a second UI process on :8501, talking to :80 over HTTP.
+PY=$(command -v python3.12 || command -v python3)
+sudo -u ec2-user "$PY" -m venv ui/.venv
+sudo -u ec2-user ui/.venv/bin/pip install -q -r ui/requirements.txt
+
+# 4. .env: start from the example, pin the profiles, file-backed tickets (the board is served at /tickets/),
+#    conversations in data/checkpoints.sqlite so a restart keeps them, hybrid retrieval (falls back to bm25 if the
+#    key has no embedding model). The model key is added by hand afterwards (README step 5).
 if [ ! -f .env ]; then
   sudo -u ec2-user cp .env.example .env
   sed -i "s/^SMARTDESK_PROFILE=.*/SMARTDESK_PROFILE=${PROFILES}/" .env
   sed -i "s/^TICKETS_BACKEND=.*/TICKETS_BACKEND=file/" .env
+  sed -i "s|^# CHECKPOINT_DB=.*|CHECKPOINT_DB=./data/checkpoints.sqlite|" .env
+  sed -i "s|^# KB_RETRIEVER=.*|KB_RETRIEVER=hybrid|" .env
   chmod 600 .env
 fi
+mkdir -p data && chown ec2-user:ec2-user data
 
-# 5. systemd service on port 80 (CAP_NET_BIND_SERVICE lets a non-root user bind a low port).
+# 5. systemd: the agent on port 80 (CAP_NET_BIND_SERVICE lets a non-root user bind a low port) and the Streamlit UI on 8501.
 install -m 644 deploy/ec2/smartdesk.service /etc/systemd/system/smartdesk.service
+install -m 644 deploy/ec2/smartdesk-ui.service /etc/systemd/system/smartdesk-ui.service
 systemctl daemon-reload
-systemctl enable --now smartdesk
+systemctl enable --now smartdesk smartdesk-ui
 sleep 3
 systemctl --no-pager status smartdesk || true
 curl -s localhost/ping || echo "(not up yet — it will fail to start until the model key is in .env; that is expected)"

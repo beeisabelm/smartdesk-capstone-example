@@ -30,6 +30,7 @@ async function localTools(): Promise<{ tools: Tools; backend: MemoryBackend }> {
     listCategories: async () => listCategories(index),
     createTicket: async (t) => backend.create({ ...t, priority: t.priority as any }),
     listTickets: async (e) => backend.listByEmail(e),
+    listAllTickets: async () => (await backend.listAll()).map(({ email: _e, ...t }) => t), reloadKb: async () => ({ chunks: 0, articles: 0 }),
     getTicket: async (id) => backend.get(id),
   };
   return { tools, backend };
@@ -115,6 +116,7 @@ test("router: with two profiles, retrieval picks the knowledge base that matches
   const capTools: Tools = {
     searchKb: async (q, l) => search(capIndex, q, l), getArticle: async (p) => getArticle(capIndex, p)!, listCategories: async () => listCategories(capIndex),
     createTicket: async (t) => capBackend.create({ ...t, priority: t.priority as any }), listTickets: async (e) => capBackend.listByEmail(e), getTicket: async (id) => capBackend.get(id),
+    listAllTickets: async () => (await capBackend.listAll()).map(({ email: _e, ...t }) => t), reloadKb: async () => ({ chunks: 0, articles: 0 }),
   };
   const profiles = [
     { name: "nimbus", assistantName: "SmartDesk", orgName: "Nimbus Works", domain: "help desk", audience: "employee", team: "the help desk", scope: "IT and HR", ticketNoun: "ticket", categories: ["it", "hr"], kbDir: KB, ticketsFile: "", emailPrompt: "Email?", banner: "" },

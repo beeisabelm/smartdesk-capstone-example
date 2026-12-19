@@ -22,6 +22,15 @@ async function main() {
       else if (/429|rate limit|quota/i.test(m)) bad(`LLM (${provider}): rate-limited (shared course key) — wait 5–10 minutes and retry; the key has credit.`);
       else bad(`LLM (${provider}): ${m}`);
     }
+    // Dense retrieval (KB_RETRIEVER=vector|hybrid) needs an embedding model on the same key.
+    const mode = process.env.KB_RETRIEVER ?? "bm25";
+    if (provider === "openai") {
+      const model = process.env.EMBEDDING_MODEL ?? "text-embedding-3-small";
+      try {
+        const res = await fetch(`${(process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, "")}/embeddings`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: JSON.stringify({ model, input: ["ping"] }) });
+        res.ok ? ok(`Embeddings (${model}) available — KB_RETRIEVER=${mode}${mode === "bm25" ? " (set vector or hybrid to use them)" : ""}`) : bad(`Embeddings (${model}): HTTP ${res.status} — KB_RETRIEVER=vector|hybrid will fall back to bm25`);
+      } catch (e: any) { bad(`Embeddings (${model}): ${e?.message ?? e}`); }
+    } else if (mode !== "bm25") bad(`KB_RETRIEVER=${mode} needs OPENAI_API_KEY for embeddings (provider is ${provider}) — will fall back to bm25`);
   }
 
   const backend = process.env.TICKETS_BACKEND ?? "github";

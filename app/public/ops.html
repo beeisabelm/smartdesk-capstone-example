@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartDesk — live ops</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root{--bg:#f4f6f9;--panel:#fff;--ink:#16202b;--muted:#5f6b7a;--line:#e3e8ee;--accent:#1f6feb;--ok:#1a7f4b;--warn:#b26a00;--bad:#c0392b;--chip:#eaf1fb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f141a;--panel:#161c24;--ink:#e8edf3;--muted:#93a0b0;--line:#26303c;--accent:#4f8ff7;--chip:#1c2a40}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:1100px;margin:0 auto;padding:24px 20px 60px}h1{font-size:22px;margin:0 0 2px}.lede{color:var(--muted);margin:0 0 16px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.tile b{display:block;font-size:22px}.tile span{color:var(--muted);font-size:12px}
+  .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px}@media(max-width:800px){.row{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.card h3{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .bar{display:flex;align-items:center;gap:8px;font-size:13px;margin:3px 0}.bar i{display:inline-block;height:8px;background:var(--accent);border-radius:4px}.bar em{color:var(--muted);font-style:normal;min-width:30px;text-align:right}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}th{color:var(--muted);font-weight:600;background:var(--bg)}td.w{white-space:normal;max-width:360px}
+  .o-answer{color:var(--ok)}.o-escalate,.o-interrupt{color:var(--warn)}.o-error{color:var(--bad)}.o-ticket{color:var(--accent)}
+  .hint{color:var(--muted);font-size:12px;margin:8px 0 0}a{color:var(--accent)}.top{display:flex;gap:14px;align-items:baseline}
+</style>
+</head>
+<body><main>
+<div class="top"><h1>Live ops</h1><span class="hint" id="upd">—</span><a class="hint" href="/">← chat</a><a class="hint" href="/pipeline">pipeline demo</a></div>
+<p class="lede">One row per turn from <code>data/turns.jsonl</code>: what retrieval saw (ingestion quality), what the gates decided and what the model cost (generation quality). Refreshes every 5 s. Hosted twin: set <code>LANGSMITH_TRACING=true</code> for per-node traces.</p>
+<div class="tiles" id="tiles"></div>
+<div class="row">
+  <div class="card"><h3>Outcome</h3><div id="outcome"></div></div>
+  <div class="card"><h3>Intent</h3><div id="intent"></div></div>
+  <div class="card"><h3>Gate 1 · Gate 2 · Retriever</h3><div id="gates"></div></div>
+</div>
+<table><thead><tr><th>time</th><th>session</th><th>profile</th><th>intent</th><th>outcome</th><th>retriever</th><th>top hit</th><th>conf</th><th>gates</th><th>llm calls</th><th>tokens in/out</th><th>cached</th><th>llm ms</th><th>total ms</th><th>error</th></tr></thead><tbody id="rows"></tbody></table>
+<p class="hint">Prompt cache: OpenAI caches prompt prefixes of 1,024+ tokens automatically and reports them as cached input tokens. SmartDesk's prompts are short, so expect 0 here — the number is wired so you can see it move when a system prompt or retrieved context grows. Cost = tokens; quality = gate2 verdicts and confidence; ingestion = top hit + score per question (compare with <code>npm run eval</code>).</p>
+<script>
+const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function bars(el,obj){const max=Math.max(1,...Object.values(obj));el.innerHTML=Object.entries(obj).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="bar"><em>${v}</em><i style="width:${Math.round(120*v/max)}px"></i><span>${esc(k)}</span></div>`).join('')||'<span class="hint">no turns yet</span>';}
+async function tick(){try{const s=await (await fetch('/api/ops/summary')).json();const r=await (await fetch('/api/ops/recent?n=60')).json();
+ $('tiles').innerHTML=[['turns',s.turns],['sessions',s.sessions],['escalation rate',s.escalationRate],['p50 / p95 ms',`${s.latencyMs?.p50??0} / ${s.latencyMs?.p95??0}`],['llm ms p50',s.llmMs?.p50??0],['tokens in / out',`${s.tokens?.input??0} / ${s.tokens?.output??0}`],['cache hit ratio',s.tokens?.cacheHitRatio??0],['errors',s.errors??0]].map(([k,v])=>`<div class="tile"><b>${esc(v)}</b><span>${k}</span></div>`).join('');
+ bars($('outcome'),s.byOutcome||{});bars($('intent'),s.byIntent||{});bars($('gates'),Object.assign({},...Object.entries(s.gate1||{}).map(([k,v])=>({['g1 '+k]:v})),...Object.entries(s.gate2||{}).map(([k,v])=>({['g2 '+k]:v})),...Object.entries(s.byRetriever||{}).map(([k,v])=>({['retriever '+k]:v}))));
+ $('rows').innerHTML=r.turns.map(t=>`<tr><td>${esc(t.ts.slice(11,19))}</td><td>${esc(t.sessionId.slice(0,8))}</td><td>${esc(t.profile)}</td><td>${esc(t.intent)}</td><td class="o-${esc(t.outcome)}">${esc(t.outcome)}</td><td>${esc(t.retriever)}</td><td class="w">${esc(t.topHit)}${t.topScore!=null?' ('+t.topScore+')':''}</td><td>${t.confidence??''}</td><td class="w">${esc([t.gate1&&'g1:'+t.gate1,t.gate2&&'g2:'+t.gate2].filter(Boolean).join(' · '))}</td><td>${t.llmCalls}</td><td>${t.inputTokens}/${t.outputTokens}</td><td>${t.cachedTokens}</td><td>${t.llmMs}</td><td>${t.ms}</td><td class="w o-error">${esc(t.error)}</td></tr>`).join('');
+ $('upd').textContent='updated '+new Date().toLocaleTimeString();}catch(e){$('upd').textContent='cannot reach /api/ops: '+e.message;}}
+tick();setInterval(tick,5000);
+</script>
+</main></body></html>

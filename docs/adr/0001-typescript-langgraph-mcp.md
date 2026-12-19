@@ -12,7 +12,7 @@ The SmartDesk brief is framework-agnostic and allows TypeScript (FAQ 9). The cou
 4. LLM via a small factory selected by `LLM_PROVIDER` or auto-detected from the key present: OpenAI (the program-provided key; `gpt-4o-mini` default), Anthropic Claude Sonnet (instructor demo), or Azure OpenAI. Model names live in `.env`, never in code — the course key serves an allowlist and the allowed models change.
 
 ## Alternatives considered
-- **Python + LangGraph** — most course material is Python; rejected only because the instructor's scaffold is TypeScript and the brief allows it. A Python port is a one-day exercise; the architecture is identical.
+- **Python + LangGraph** — most course material is Python; rejected only because the course scaffold is TypeScript and the brief allows it. A Python port is a one-day exercise; the architecture is identical.
 - **Prebuilt ReAct agent with tools** — fewer lines, but the human-in-the-loop pause before ticket creation becomes a prompt instruction rather than a graph edge; reviewers can't see the gate. Also deprecated upstream.
 - **Direct GitHub REST calls from the agent** — simpler, but the agent would hold the token and the ticketing choice would leak into the agent code.
 

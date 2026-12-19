@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { config as loadDotenv } from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildIndex, loadChunks, search } from "../mcp-server/dist/knowledgeBase.js";
+import { buildIndex, loadChunks } from "../mcp-server/dist/knowledgeBase.js";
+import { DEFAULT_RETRIEVER, buildVectorIndex, openAiEmbedder, retrieverModeFromEnv, searchWith, type EmbedFn, type VectorIndex } from "../mcp-server/dist/vectorIndex.js";
 import { computeConfidence, thresholdFromEnv } from "../app/src/confidence.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -27,12 +28,17 @@ const kbDir = path.resolve(here, "..", profile.kbDir);
 if (!existsSync(kbDir)) { console.error(`[${name}] knowledge base not found at ${kbDir} — skipped`); continue; }
 const qs: Q[] = readFileSync(path.join(here, `questions-${name}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
-const index = buildIndex(await loadChunks(kbDir));
+const chunks = await loadChunks(kbDir);
+const index = buildIndex(chunks);
+// KB_RETRIEVER=bm25|vector|hybrid: same questions, different ranking → one results file per mode, so rows compare.
+const mode = retrieverModeFromEnv();
+let dense: { vindex: VectorIndex; embed: EmbedFn } | undefined;
+if (mode !== DEFAULT_RETRIEVER) { const embed = openAiEmbedder(); dense = { vindex: await buildVectorIndex(chunks, { embed, cacheFile: path.join(kbDir, ".index.json") }), embed }; }
 const tau = profile.threshold ?? thresholdFromEnv();
 let hit1 = 0, hit3 = 0, answerable = 0, escRecall = 0, escTotal = 0, falseEsc = 0;
 const rows: string[] = [];
 for (const q of qs) {
-  const { hits, confidence } = search(index, q.text, 3);
+  const { hits, confidence } = await searchWith(mode, index, q.text, 3, dense);
   const conf = computeConfidence(confidence);
   const paths = hits.map((h) => h.path);
   if (q.expected === "answer") {
@@ -47,7 +53,7 @@ for (const q of qs) {
   }
   rows.push(`| ${q.id} | ${q.text} | ${q.expected} | ${paths[0] ?? "—"} | ${conf} | ${conf < tau ? "escalate" : "answer"} |`);
 }
-const md = `# Eval results — profile ${name} (${new Date().toISOString().slice(0, 10)}, τ=${tau})
+const md = `# Eval results — profile ${name} (${new Date().toISOString().slice(0, 10)}, τ=${tau}, retriever=${mode})
 
 | Metric | Value | Target |
 |---|---|---|
@@ -62,9 +68,10 @@ Items with a note are model-gate cases (retrieval finds something adjacent; the 
 |---|---|---|---|---|---|
 ${rows.join("\n")}
 `;
-writeFileSync(path.join(here, `results-${name}.md`), md);
-if (names.length === 1) console.log(md); else console.log(`[${name}] ${qs.length} items → eval/results-${name}.md`);
-summary.push(`| ${name} | ${(hit1 / answerable).toFixed(2)} (${hit1}/${answerable}) | ${(hit3 / answerable).toFixed(2)} | ${escTotal ? (escRecall / escTotal).toFixed(2) + ` (${escRecall}/${escTotal})` : "—"} | ${(falseEsc / answerable).toFixed(2)} |`);
+const outFile = `results-${name}${mode === DEFAULT_RETRIEVER ? "" : `-${mode}`}.md`;
+writeFileSync(path.join(here, outFile), md);
+if (names.length === 1) console.log(md); else console.log(`[${name}] ${qs.length} items → eval/${outFile}`);
+summary.push(`| ${name} (${mode}) | ${(hit1 / answerable).toFixed(2)} (${hit1}/${answerable}) | ${(hit3 / answerable).toFixed(2)} | ${escTotal ? (escRecall / escTotal).toFixed(2) + ` (${escRecall}/${escTotal})` : "—"} | ${(falseEsc / answerable).toFixed(2)} |`);
 }
 if (names.length > 1) console.log(`\n| Profile | hit@1 | hit@3 | escalation recall (gate 1) | false escalation |\n|---|---|---|---|---|\n${summary.join("\n")}\n`);
 if (process.argv.includes("--live")) console.log("TODO(student): run the graph on the noted items for routing accuracy and the model gate; record in docs/EVALUATION.md §4.");

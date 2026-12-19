@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartDesk — durable pipeline demo</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root{--bg:#f4f6f9;--panel:#fff;--ink:#16202b;--muted:#5f6b7a;--line:#e3e8ee;--accent:#1f6feb;--ok:#1a7f4b;--warn:#b26a00;--bad:#c0392b;--chip:#eaf1fb}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f141a;--panel:#161c24;--ink:#e8edf3;--muted:#93a0b0;--line:#26303c;--accent:#4f8ff7;--chip:#1c2a40}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:900px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}.lede{color:var(--muted);margin:0 0 18px}
+  .graph{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 20px;font-size:14px}.node{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:6px 12px}.par{display:flex;flex-direction:column;gap:6px}.arr{color:var(--muted)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.two h2{font-size:15px;margin:0 0 8px}@media(max-width:800px){.two{grid-template-columns:1fr}}.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}button{font:inherit;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}button.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5}
+  .run{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}.run h3{margin:0 0 8px;font-size:15px}
+  .steps{display:grid;grid-template-columns:120px 110px 1fr;gap:4px 12px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .s-ran{color:var(--ok)}.s-cached{color:var(--accent)}.s-failed{color:var(--bad)}.s-retried{color:var(--warn)}
+  .verdict{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--chip);font-size:14px}
+  .why{border-left:4px solid var(--accent);background:var(--panel);padding:10px 14px;border-radius:8px;margin:18px 0;font-size:14px}
+  a{color:var(--accent)}.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body><main>
+<h1>Durable pipeline — what happens when one agent fails?</h1>
+<p class="lede">A Creative-Studio-shaped pipeline on LangGraph with a checkpointer. The designer's "image API" times out on its first call. Watch which steps run again. No model calls — this demo is free.</p>
+<div class="graph"><span class="node">strategist</span><span class="arr">→</span><div class="par"><span class="node">copywriter</span><span class="node">designer ⚡</span></div><span class="arr">→</span><span class="node">critic</span></div>
+<div class="bar">
+  <button id="resume">A · Fail, then resume the same thread</button>
+  <button id="retry" class="alt">B · Fail, retry in place (retryPolicy)</button>
+  <a class="muted" href="/" style="align-self:center">← back to the chat</a>
+</div>
+<p class="muted" id="status">Click A, then B. Each fills its own panel so you can compare them side by side. A run takes about 2 seconds (the fake specialists sleep 300 ms each).</p>
+<div class="two">
+  <div><h2>A · resume</h2><div id="out-resume" class="muted">Not run yet.</div></div>
+  <div><h2>B · retryPolicy</h2><div id="out-retry" class="muted">Not run yet.</div></div>
+</div>
+<div class="why"><b>Why this matters for your capstone.</b> With a checkpointer, LangGraph saves state after every step <i>and</i> the results of nodes that finished in the same parallel step as a failure. So "resume" means <code>graph.invoke(null, sameThread)</code> — the finished agents are not re-executed and you pay for them once. A <code>retryPolicy</code> on the flaky node handles transient errors without a second call. Both are configuration, not code. Source: <code>app/src/demo/pipeline.ts</code>.</div>
+<script>
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const status=document.getElementById('status');
+function authHeader(){const t=sessionStorage.getItem("smartdesk.token");return t?{authorization:"Bearer "+t}:{};}
+function render(mode,runs){return runs.map((run,i)=>`<div class="run"><h3>${mode==='resume'?(i===0?'Call 1 — fresh thread':'Call 2 — same thread, input null'):'One call, retryPolicy on the designer'} <span class="muted">· ${esc(run.thread)}</span></h3><div class="steps">${run.events.map(e=>`<span>${esc(e.step)}</span><span class="s-${e.status}">${{ran:'✓ ran',cached:'✓ cached',failed:'✗ failed',retried:'✓ retried'}[e.status]}${e.ms!==undefined?' '+e.ms+' ms':''}</span><span class="muted">${esc(e.detail||'')}</span>`).join('')}</div><div class="verdict">${run.error?'✗ run failed: '+esc(run.error):'→ '+esc(run.result.verdict)}</div></div>`).join('');}
+async function go(mode){
+ const out=document.getElementById('out-'+mode);const t0=Date.now();
+ for(const b of document.querySelectorAll('button'))b.disabled=true;
+ out.className='';out.innerHTML='<p class="muted">Running '+(mode==='resume'?'A':'B')+'…</p>';status.textContent='Running '+(mode==='resume'?'A':'B')+'…';
+ try{const r=await fetch('/api/pipeline/run?mode='+mode,{headers:authHeader()});
+  if(r.status===401){const t=prompt('This server needs the API token (API_TOKEN in .env):');if(t){sessionStorage.setItem('smartdesk.token',t);for(const b of document.querySelectorAll('button'))b.disabled=false;return go(mode);}throw new Error('401 unauthorized');}
+  const j=await r.json();if(!j.runs)throw new Error(j.error||'unexpected response');
+  out.innerHTML=render(mode,j.runs);status.textContent=(mode==='resume'?'A':'B')+' finished in '+(Date.now()-t0)+' ms. '+(mode==='resume'?'Look at call 2: strategist and copywriter are "cached" — their work was saved before the designer failed, so resume skipped them.':'The designer failed once and retried inside the same call; nothing else ran twice. Compare with A: same outcome, but the failure never reached your code.');
+ }catch(e){out.innerHTML='<p class="s-failed">'+esc(e.message)+'</p>';status.textContent='Failed: '+e.message;}
+ for(const b of document.querySelectorAll('button'))b.disabled=false;}
+document.getElementById('resume').onclick=()=>go('resume');document.getElementById('retry').onclick=()=>go('retry');
+</script>
+</main></body></html>

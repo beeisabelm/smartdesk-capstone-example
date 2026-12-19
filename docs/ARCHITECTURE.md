@@ -52,11 +52,11 @@ flowchart LR
 
 Why two processes: the MCP server is the only component that holds the GitHub token and the KB path. The agent process holds only the model key. Swapping GitHub for Jira means changing one backend file in the server, not the agent (ADR-0004).
 
-## 2b. Profiles and the route node (added Dec 12)
+## 2b. Profiles and the route node (v1.1)
 
 A profile (`profiles/<name>.json`) is a domain: scope text, ticket categories, a knowledge-base folder and a ticket file. The app spawns one MCP server per loaded profile (`SMARTDESK_PROFILE=auto` loads all), so each knowledge base and ticket store stays isolated. The graph gained a `route` node ahead of `classify`: it runs `search_kb` on every profile (no model call) and takes the winner only when it clears the gate and is clearly ahead (runner-up below the gate, or under half the raw score); otherwise a small structured model call picks by scope, with the scores as a hint. Mid-flow turns (pending ticket, awaiting email, yes/no) stay on their profile; the caller can pin one. The chosen profile is state (`profile`), appears in the trace (`route: … (retrieval: …)` / `(model …)`) and is printed on every reply, so a reviewer can see which knowledge base an answer came from.
 
-## 2c. The web front and the EC2 deployment (added Dec 17)
+## 2c. The web front and the EC2 deployment (v1.2)
 
 `app/src/server.ts` is a second entry point beside the REPL: the same `buildGraph`, the same one-MCP-client-per-profile
 set, keyed by an HTTP session id instead of a terminal. The browser (`app/public/index.html`) posts
@@ -72,6 +72,45 @@ backend served at `/tickets/` from the same process (`deploy/ec2/`). The model k
 metadata. The checkpointer is still in memory, so sessions die with the process; that, Secrets Manager and a
 persistent ticket backend are the first three moves toward App Runner or AgentCore Runtime (ADR-0005; the
 `/invocations` + `/ping` routes already follow the AgentCore contract).
+
+## 2d. v2: durable execution, retrieval modes, observability, where data lives
+
+**Durable execution** (`app/src/demo/pipeline.ts`). With a checkpointer, LangGraph saves the state after every step and,
+when a node fails, the results of the nodes that finished in the same parallel step ("pending writes"). Resuming is
+`graph.invoke(null, { configurable: { thread_id } })`: only the failed node and what follows it run. A `retryPolicy`
+on a node handles transient errors inside one call. Both are configuration; the demo graph is four fake specialists
+in the Creative-Studio shape so the point is visible without a model.
+
+**Retrieval modes** (`mcp-server/src/vectorIndex.ts`). `KB_RETRIEVER=bm25|vector|hybrid`. Dense = cosine over
+`text-embedding-3-small` vectors of the same chunks, cached in `<kb>/.index.json` by text hash; hybrid = reciprocal-rank
+fusion (k=60) of the two rank lists. Gate 1 keeps using the BM25 signals in every mode — they were calibrated on the
+eval set; the mode changes the ranking the model sees. If embeddings are unavailable the server logs it and runs BM25.
+
+**Observability** (`app/src/ops.ts`). A `UsageCollector` callback rides along each `graph.invoke` and sums model calls,
+input/output tokens, cached prompt tokens (OpenAI reports prefix-cache hits ≥ 1,024 tokens) and model latency; the
+turn's trace lines (route, classify, search_kb top hit + score, retriever mode, confidence, gate 1, gate 2) become
+columns. One JSON line per turn in `data/turns.jsonl`; `/ops` aggregates (escalation rate, p50/p95, cache hit ratio)
+and tails. Ingestion quality = top hit and confidence per question; generation quality = gate-2 verdicts, errors,
+tokens. `LANGSMITH_TRACING=true` gives the hosted, per-node version of the same.
+
+**KB Studio** (`app/src/studio/kbStudio.ts`). Pattern B next to the Pattern A help desk: `load → writer → critic ⟲ →
+approve → publish`. The gap finder is code (tickets with a team reply whose summary scores below τ in the KB); the
+writer and the critic are structured-output model calls; the loop condition reads the critic's parsed `status`, never
+its prose (the #6 rubric's quality-gate row); `approve` is the same `interrupt()` as filing a ticket; `publish` writes
+`kb/<category>/<slug>.md` with front matter and calls the MCP server's new `reload_kb` tool, so the answer path sees
+the article immediately. The MCP server gained `list_tickets` without an email (all tickets; emails stay server-side)
+and `reload_kb`. Checkpointed like everything else, so a writer that fails on a rate limit resumes at the writer.
+
+**Where data lives.**
+
+| Layer | Survives restart | Survives terminate | Production move (same code, new config) |
+|---|---|---|---|
+| Process memory — `MemorySaver` (v1 default; still the REPL/test default) | no | no | — |
+| Instance disk — `data/checkpoints.sqlite`, `data/tickets-*.json` or `data/tickets.sqlite`, `data/turns.jsonl`, `kb/.index.json` | yes | no | `backup.sh` → S3 with an instance role, or `data/` on its own EBS volume |
+| Off-box — `PostgresSaver` on RDS, a DynamoDB saver, GitHub Issues for tickets | yes | yes | one line in `app/src/checkpointer.ts` / `TICKETS_BACKEND=github` |
+
+The server also derives "is this thread parked on an interrupt?" from the checkpointer when it meets a session id it
+has not seen, so a review card left open before a restart resumes correctly after it.
 
 ## 3. The agent graph
 
@@ -201,6 +240,42 @@ flowchart TB
 | GitHub 5xx / timeout | One retry; then same message as above |
 | MCP server crashes | Agent process exits non-zero with the server's stderr; the CLI prints how to restart |
 | Empty retrieval | Treated as confidence 0 → escalation path |
+
+### 9b. Three layers of "what happens when an agent fails" (v2)
+
+Two loops and one guard, from the inside out. The inner loop is seconds and invisible to the user; the outer loop is the
+durable one — the same mechanism `/studio`'s approve step uses on purpose, because an `interrupt` is a failure you asked for.
+
+```mermaid
+flowchart TD
+  U[User sends message] --> S[server: enqueue per session]
+  S --> G[graph.invoke on thread]
+  G --> N{node runs}
+  N -->|ok| C[checkpoint: save output]
+  C --> M{more nodes?}
+  M -->|yes| N
+  M -->|no| R[reply to user]
+  N -->|transient error| RP{retryPolicy<br/>attempt < max?}
+  RP -->|yes: backoff, re-run| N
+  RP -->|no| F[run stops, error to caller]
+  F --> X[finished nodes stay<br/>in the checkpoint]
+  X --> RS[later: invoke null, same thread]
+  RS --> N
+  N -->|interrupt: needs approval| H[human decides]
+  H --> RS
+  N -->|write tool| I[idempotency key:<br/>second call is a no-op]
+```
+
+| Layer | Handles | Time scale | What the user sees | Cost |
+|---|---|---|---|---|
+| `retryPolicy` on a node | transient errors (429, timeout) | seconds | a slightly longer wait | only the failed node's call is paid again |
+| resume: `invoke(null, sameThread)` | durable failures (outage, quota, process restart) | minutes to days | an error, then "resumed" — finished agents are replayed from the checkpoint, not re-run | a second round-trip; nothing re-paid |
+| idempotency key on writes | a retried or resumed `create_ticket` | — | one ticket, not two | — |
+
+retryPolicy has no cache of its own: the node's input is the current state (held by the checkpointer) and its output is
+written only on success, so every attempt starts from the same state. The "cached" labels on `/pipeline` belong to
+resume: the *other* nodes' outputs were committed as pending writes before the failure. Put `retryPolicy` on model nodes;
+never on a node that writes without an idempotency key. Try both on `/pipeline` (free, no model calls).
 
 ## 10. Observability — and how we would know it is wrong in production
 

@@ -1,7 +1,7 @@
 # SmartDesk AI — Product & Engineering Spec
 
 **Project:** Capstone #5, "SmartDesk AI: An Intelligent IT & HR Operations Agent"
-**Author:** Isabel (instructor example) · **Status:** v0.1, example for the Dec 13 cohort · **Pattern:** C — RAG + read/write tools + human-in-the-loop
+**Author:** Huiting Isabel Milewski · **Status:** v2 (reference example) · **Pattern:** C — RAG + read/write tools + human-in-the-loop
 
 > This document is the first artifact a reviewer should read. It says what the system is for, what it must do, what it deliberately does not do, and which rubric line each requirement earns. Every requirement has an ID; the architecture, tests and demo script refer to those IDs.
 
@@ -88,7 +88,7 @@ IDs: **KB** knowledge base & retrieval · **ANS** answering · **ESC** escalatio
 
 ## 9. What a student must add to turn this example into a full submission
 
-A strict grading of this example against the marking scheme lands around **65–70/100** — a fair floor, not a ceiling. The gap is concrete:
+The current score against the marking scheme is in `docs/SELF_ASSESSMENT.md`. What is still open is concrete:
 
 1. **KB to 30–50 entries** (A.1 — the brief's minimum is 30; this ships 15). Keep the gaps.
 2. **A live ticket in a real tracker, shown in the demo video** (B.1). The memory backend is a test double; mocks earn partial marks (brief FAQ 7).

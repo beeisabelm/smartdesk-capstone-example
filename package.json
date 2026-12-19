@@ -22,6 +22,8 @@
     "eval:all": "npm run build && npm --prefix app run eval:all",
     "web": "npm run build && npm --prefix app run web",
     "start": "node app/dist/server.js",
-    "web:demo": "npm run build && npm --prefix app run web:demo"
+    "web:demo": "npm run build && npm --prefix app run web:demo",
+    "demo:pipeline": "npm --prefix app run demo:pipeline",
+    "studio": "npm run build && npm --prefix app run studio --"
   }
 }

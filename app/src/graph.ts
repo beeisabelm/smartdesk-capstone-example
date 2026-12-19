@@ -3,7 +3,7 @@
 // One profile = one knowledge base + one ticket backend (its own MCP server). With several profiles the `route` node
 // searches every knowledge base first (no model call) and only asks the model when retrieval is inconclusive.
 // Lines marked TODO(student) are where a submission should make its own choices (prompts, schemas, retries).
-import { Annotation, END, START, StateGraph, interrupt, MemorySaver, messagesStateReducer } from "@langchain/langgraph";
+import { Annotation, END, START, StateGraph, interrupt, MemorySaver, messagesStateReducer, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { profile as defaultProfile, type Profile } from "./profile.js";
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
@@ -45,7 +45,7 @@ const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
 export type ProfileSet = { profiles: Profile[]; toolsByProfile: Record<string, Tools> };
 
-export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, opts: { threshold?: number; searchLimit?: number; routeThreshold?: number } = {}) {
+export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, opts: { threshold?: number; searchLimit?: number; routeThreshold?: number; checkpointer?: BaseCheckpointSaver } = {}) {
   const threshold = opts.threshold ?? thresholdFromEnv();
   const searchLimit = opts.searchLimit ?? Number(process.env.SEARCH_LIMIT ?? 3);
   const routeThreshold = opts.routeThreshold ?? Number(process.env.ROUTE_THRESHOLD ?? 0.35);
@@ -116,10 +116,10 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
   const AnswerOut = z.object({ answer: z.string(), sufficient: z.boolean().describe("true only if the context fully answers the question"), source: z.string().describe("title of the article used, or empty") });
   async function answer(s: S): Promise<Partial<S>> {
     const q = lastHuman(s);
-    const { hits, confidence: ci } = await T(s).searchKb(q, searchLimit);
+    const { hits, confidence: ci, mode } = await T(s).searchKb(q, searchLimit);
     const confidence = computeConfidence(ci);
     const tau = opts.threshold ?? P(s).threshold ?? threshold; // per-profile gate when the profile sets one
-    const trace = [`search_kb: ${hits.map((h) => `${h.id}(${h.score})`).join(", ") || "no hits"}`, `confidence: ${confidence} (τ=${tau})`];
+    const trace = [`search_kb: ${hits.map((h) => `${h.id}(${h.score})`).join(", ") || "no hits"}`, `retriever: ${mode ?? "bm25"}`, `confidence: ${confidence} (τ=${tau})`];
     if (confidence < tau) return { retrieved: hits, confidence, sufficient: false, trace: [...trace, "gate1: escalate"] };
     const context = hits.map((h, i) => `[${i + 1}] ${h.title} › ${h.heading || "intro"}\n${h.snippet}`).join("\n\n");
     // TODO(student): decide whether to fetch the full article for the top hit (get_article) when snippets are short.
@@ -227,6 +227,7 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     .addEdge("status", END)
     .addEdge("smalltalk", END);
 
-  // TODO(student): swap MemorySaver for a persistent checkpointer (ADR-0005 step 1).
-  return g.compile({ checkpointer: new MemorySaver() });
+  // The checkpointer is where conversations live. MemorySaver = this process only; pass a SqliteSaver (CHECKPOINT_DB,
+  // see app/src/checkpointer.ts) and the same thread id survives a restart — ADR-0005 step 1, no other change.
+  return g.compile({ checkpointer: opts.checkpointer ?? new MemorySaver() });
 }

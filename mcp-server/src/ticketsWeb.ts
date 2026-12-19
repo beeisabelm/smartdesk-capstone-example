@@ -5,23 +5,34 @@
 // `createTicketsHandler()` lets the web server (app/src/server.ts) mount the same board under /tickets/ — form actions
 // are relative, so the board works at any prefix.
 import http from "node:http";
-import { FileBackend, TicketError, categories } from "./tickets.js";
+import { FileBackend, SqliteBackend, TicketError, categories } from "./tickets.js";
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const PORT = Number(process.env.TICKETS_WEB_PORT ?? 3344);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-/** Boards to serve: TICKETS_FILE (one board) wins; otherwise every profile named by SMARTDESK_PROFILE ("auto" = all in profiles/). */
+/**
+ * Boards to serve: one per profile named by SMARTDESK_PROFILE ("auto" = all in profiles/). TICKETS_FILE replaces the
+ * board only when exactly one profile is active — the same rule the agent uses (app/src/profile.ts), so the board
+ * always reads the files the agent writes. (Bug fixed: with several profiles and TICKETS_FILE in .env the board showed
+ * one empty file while the agent wrote tickets-<profile>.json.)
+ */
 function resolveBoards(): { name: string; file: string; categories: string[] }[] {
-  if (process.env.TICKETS_FILE) return [{ name: "tickets", file: path.resolve(ROOT, process.env.TICKETS_FILE), categories: categories() }];
   const dir = path.join(ROOT, "profiles");
   const spec = (process.env.SMARTDESK_PROFILE ?? "auto").trim();
   const names = spec === "auto" ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : spec.split(",").map((s) => s.trim()).filter(Boolean);
+  if (process.env.TICKETS_FILE && names.length === 1) return [{ name: names[0], file: path.resolve(ROOT, process.env.TICKETS_FILE), categories: categories() }];
   return names.map((name) => { const pf = path.join(dir, `${name}.json`); const p = fs.existsSync(pf) ? JSON.parse(fs.readFileSync(pf, "utf8")) : {}; return { name, file: path.resolve(ROOT, p.ticketsFile ?? `./data/tickets-${name}.json`), categories: p.categories ?? categories() }; });
 }
-const boards = resolveBoards();
-const backends = Object.fromEntries(boards.map((b) => [b.name, new FileBackend(b.file)]));
+// TICKETS_BACKEND=sqlite → one board over the one database (all profiles write to it); otherwise one JSON file per profile.
+const SQLITE = process.env.TICKETS_BACKEND === "sqlite";
+const boards = SQLITE
+  ? [{ name: "sqlite", file: path.resolve(ROOT, process.env.TICKETS_DB ?? "./data/tickets.sqlite"), categories: [...new Set(resolveBoards().flatMap((b) => b.categories))] }]
+  : resolveBoards();
+const backends = Object.fromEntries(boards.map((b) => [b.name, SQLITE ? new SqliteBackend(b.file) : new FileBackend(b.file)]));
+/** For the tests: which boards this process resolved. */
+export const boardsForTest = () => boards;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
 async function board(b: { name: string; file: string; categories: string[] }): Promise<string> {
