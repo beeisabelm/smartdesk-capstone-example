@@ -21,7 +21,22 @@ import streamlit as st
 API = os.environ.get("SMARTDESK_URL", "http://localhost:8080").rstrip("/")
 # Where the *viewer's browser* can reach that server. On the box the backend is 127.0.0.1:80 (internal) while the
 # viewer uses http://<public-ip>/ — set SMARTDESK_PUBLIC_URL there; locally the two are the same.
-PUBLIC = os.environ.get("SMARTDESK_PUBLIC_URL", API).rstrip("/")
+def public_base() -> str:
+    """Base URL for links the viewer clicks. SMARTDESK_PUBLIC_URL wins; otherwise the host the viewer used to reach
+    this page (the Node server is on port 80 of the same host on the box); locally, the backend URL itself."""
+    env = os.environ.get("SMARTDESK_PUBLIC_URL")
+    if env:
+        return env.rstrip("/")
+    try:
+        host = st.context.headers.get("Host", "").split(":")[0]
+        if host and host not in ("localhost", "127.0.0.1"):
+            return f"http://{host}"
+    except Exception:  # noqa: BLE001 — older Streamlit without st.context
+        pass
+    return API
+
+
+PUBLIC = public_base()
 TOKEN = os.environ.get("API_TOKEN")  # optional bearer token, if the server has API_TOKEN set
 HEADERS = {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
 
