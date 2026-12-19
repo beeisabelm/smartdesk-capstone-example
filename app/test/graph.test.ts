@@ -9,7 +9,7 @@ import { Command } from "@langchain/langgraph";
 import { FakeListChatModel } from "@langchain/core/utils/testing";
 import { buildIndex, loadChunks, search, getArticle, listCategories } from "../../mcp-server/src/knowledgeBase.js";
 import { MemoryBackend } from "../../mcp-server/src/tickets.js";
-import { buildGraph } from "../src/graph.js";
+import { buildGraph, TICKET_ID_RE } from "../src/graph.js";
 import type { Tools } from "../src/tools.js";
 
 const KB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../kb");
@@ -135,4 +135,36 @@ test("router: with two profiles, retrieval picks the knowledge base that matches
   assert.equal(s.profile, "nimbus");
   assert.match(s.trace.join(" | "), /route: nimbus \(model/);
   assert.match(String(s.messages.at(-1)!.content), /profile: nimbus/);
+});
+
+test("C.2 across desks: a bare ticket id after the list stays on the same desk and shows that ticket (regression: LOCAL-n ids were not recognised and re-routed)", async () => {
+  const nimbus = await localTools();
+  // two tickets in the nimbus backend, none in capstone — the bug routed "LOCAL-16" to capstone → "no tickets"
+  await nimbus.backend.create({ email: "jane@nimbusworks.example", summary: "Gym discount", description: "corporate rate?", category: "hr" });
+  await nimbus.backend.create({ email: "jane@nimbusworks.example", summary: "Dog in the office", description: "allowed?", category: "hr" });
+  nimbus.backend.comment("MEM-2", "HR: no, allergies on the floor");
+  const capIndex = buildIndex(await loadChunks(path.resolve(KB, "../kb-capstone")));
+  const capBackend = new MemoryBackend(false);
+  const capTools: Tools = {
+    searchKb: async (q, l) => search(capIndex, q, l), getArticle: async (p) => getArticle(capIndex, p)!, listCategories: async () => listCategories(capIndex),
+    createTicket: async (t) => capBackend.create({ ...t, priority: t.priority as any }), listTickets: async (e) => capBackend.listByEmail(e), getTicket: async (id) => capBackend.get(id),
+    listAllTickets: async () => (await capBackend.listAll()).map(({ email: _e, ...t }) => t), reloadKb: async () => ({ chunks: 0, articles: 0 }),
+  };
+  const profiles = [
+    { name: "nimbus", assistantName: "SmartDesk", orgName: "Nimbus Works", domain: "help desk", audience: "employee", team: "the help desk", scope: "IT and HR", ticketNoun: "ticket", categories: ["it", "hr"], kbDir: KB, ticketsFile: "", emailPrompt: "What's your work email?", banner: "", suggestions: [] },
+    { name: "capstone", assistantName: "Capstone Desk", orgName: "the course", domain: "course desk", audience: "learner", team: "the instructor", scope: "the course", ticketNoun: "question", categories: ["project"], kbDir: path.resolve(KB, "../kb-capstone"), ticketsFile: "", emailPrompt: "What's your email?", banner: "", suggestions: [] },
+  ];
+  const llm = scriptedLlm([{ intent: "ticket_status", email: "jane@nimbusworks.example" }, { intent: "ticket_status" }]);
+  const g = buildGraph(llm, { profiles: profiles as any, toolsByProfile: { nimbus: nimbus.tools, capstone: capTools } }, { threshold: 0.45 });
+  const cfg = { configurable: { thread_id: "r2" } };
+  // Turn 1 pinned to nimbus (as the HTML page's desk picker does); turn 2 unpinned — the bare id must still stay on nimbus.
+  let s = await g.invoke({ messages: [new HumanMessage("jane@nimbusworks.example — any update on my tickets?")], profile: "nimbus", pinned: true }, cfg);
+  assert.equal(s.profile, "nimbus");
+  assert.match(String(s.messages.at(-1)!.content), /I found 2 tickets[\s\S]*MEM-1[\s\S]*MEM-2/);
+  s = await g.invoke({ messages: [new HumanMessage("MEM-2")], pinned: false }, cfg);
+  assert.equal(s.profile, "nimbus", "a bare id must not be re-routed");
+  assert.match(s.trace.join(" | "), /route: nimbus \(continuing\)/);
+  assert.match(String(s.messages.at(-1)!.content), /MEM-2 Dog in the office — Open[\s\S]*allergies on the floor/);
+  // the id formats of the other backends must be recognised too (the old pattern only knew "#42" and "MEM-n")
+  for (const id of ["LOCAL-16", "DB-3", "#42"]) assert.match(id, TICKET_ID_RE, id);
 });

@@ -149,7 +149,7 @@ test("KB Studio: gap finder → writer → critic loop → approval interrupt �
   let v = studioView(await studio.invoke({ ticketId: t.id }, cfg), "studio-test");
   assert.ok(v.awaitingApproval, "parked on the approval interrupt");
   assert.equal(v.verdict?.status, "APPROVED"); assert.equal(v.revisions, 1, "the critic sent the thin draft back once");
-  assert.ok(v.trace.filter((x) => x.startsWith("critic:")).length === 2);
+  assert.ok(v.trace.filter((x: string) => x.startsWith("critic:")).length === 2);
   v = studioView(await studio.invoke(new Command({ resume: "yes" }), cfg), "studio-test");
   assert.match(v.publishedPath!, /^hr\/gym-discount/);
   assert.ok(existsSync(path.join(kbDir, v.publishedPath!)));

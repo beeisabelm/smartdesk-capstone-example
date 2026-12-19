@@ -42,6 +42,8 @@ type S = typeof AgentState.State;
 
 const lastHuman = (s: S) => [...s.messages].reverse().find((m) => m._getType() === "human")?.content?.toString() ?? "";
 const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+// A ticket id as any backend writes it: "#42" (GitHub), "LOCAL-7" (file), "DB-3" (sqlite), "MEM-1" (memory).
+export const TICKET_ID_RE = /#\d+|\b[A-Z]{2,8}-\d+\b/i;
 
 export type ProfileSet = { profiles: Profile[]; toolsByProfile: Record<string, Tools> };
 
@@ -67,7 +69,9 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     if (s.pinned) return { profile: current, trace: [`route: ${current} (pinned)`] };
     // Mid-flow turns (email, yes/no, status follow-up) stay where they are: the ticket draft lives in that profile.
     const text = lastHuman(s);
-    if (s.awaiting || s.pendingTicket || /^\s*(y|yes|no|n|ok|sure)\b/i.test(text) || (EMAIL_RE.test(text) && text.trim().split(/\s+/).length <= 4)) return { profile: current, trace: [`route: ${current} (continuing)`] };
+    // A bare ticket id ("LOCAL-16") is the answer to "which one?" — it belongs to the desk that listed it.
+    const shortFollowUp = text.trim().split(/\s+/).length <= 4 && (EMAIL_RE.test(text) || TICKET_ID_RE.test(text));
+    if (s.awaiting || s.pendingTicket || /^\s*(y|yes|no|n|ok|sure)\b/i.test(text) || shortFollowUp) return { profile: current, trace: [`route: ${current} (continuing)`] };
     // 1. Retrieval vote — one search per knowledge base, no model call.
     const votes = await Promise.all(set.profiles.map(async (p) => { try { const r = await set.toolsByProfile[p.name].searchKb(text, 2); return { name: p.name, conf: computeConfidence(r.confidence), raw: r.confidence.topScore }; } catch { return { name: p.name, conf: 0, raw: 0 }; } }));
     votes.sort((a, b) => b.conf - a.conf || b.raw - a.raw);
@@ -172,9 +176,9 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     if (!s.email) return { awaiting: "email_for_status", trace: ["status: need email"], messages: [new AIMessage(`Sure — ${P(s).emailPrompt} I'll look up your ${P(s).ticketNoun}s.`)] };
     try {
       // C.2: if the employee named a ticket id, show that one in detail.
-      const id = lastHuman(s).match(/#\d+|MEM-\d+/i)?.[0];
+      const id = lastHuman(s).match(TICKET_ID_RE)?.[0];
       if (id) {
-        const t = await T(s).getTicket(id.toUpperCase().replace(/^#/, "#"));
+        const t = await T(s).getTicket(id.toUpperCase());
         if (!t) return { trace: [`get_ticket: ${id} not found`], messages: [new AIMessage(`I couldn't find ticket ${id}. Say "my tickets" to see the list.`)] };
         return { awaiting: undefined, trace: [`get_ticket: ${t.id}`], messages: [new AIMessage(`${t.id} ${t.summary} — ${t.state === "open" ? "Open / in progress" : "Closed"} (${t.category.toUpperCase()}${t.priority ? `, ${t.priority}` : ""}, opened ${t.createdAt.slice(0, 10)})${t.lastComment ? `\nHelp desk: "${t.lastComment}"` : "\nNo comments from the help desk yet."}`)] };
       }
