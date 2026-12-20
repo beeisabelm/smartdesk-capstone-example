@@ -69,7 +69,7 @@ good for rehearsing the UI. `npm run build && npm start` runs the compiled serve
 script that installs Node 22 and the service, EC2 Instance Connect for the key, then the demo scenarios. Video shot list in
 `docs/VIDEO_EC2.md`. Production paths (App Runner, AgentCore Runtime) are compared in the course's AWS deployment-patterns page.
 
-## v2 — six lessons from the first demo week
+## v2 — seven lessons from the first demo week
 Each one is a question students asked after the first round of demos, answered by a small addition you can show from the
 public URL of the EC2 box. Nothing in the graph changed.
 
@@ -80,6 +80,7 @@ public URL of the EC2 box. Nothing in the graph changed.
 | "Same brain, different UI — not Gradio" | `ui/streamlit_app.py` → **:8501** on the box; locally: terminal 1 `npm run web`, terminal 2 `pip install -r ui/requirements.txt` then `streamlit run ui/streamlit_app.py --server.port 8501` (defaults to the backend on 8080) | HTML page and Streamlit side by side, same session id → same conversation. The Python file never imports LangGraph: it only calls `POST /api/chat`. |
 | "How do we watch logs and the prompt cache while it runs, to judge ingestion and generation?" | `app/src/ops.ts`, page **/ops**, `data/turns.jsonl`; or `LANGSMITH_TRACING=true` for hosted per-node traces | One row per turn: top hit + score + confidence (ingestion), gate 1/2 verdicts (generation), model calls, tokens, cached prompt tokens, latency. Escalation rate and p50/p95 at the top. The same `npm run eval` numbers, live. |
 | "Can we deploy something like Creative Studio (#6)?" | **KB Studio** — `app/src/studio/kbStudio.ts`, page **/studio**, `npm run studio -- <profile> [ticketId]` | The #6 shape inside SmartDesk: gap finder (answered tickets the KB can't cover; code) → writer → critic with a *parsed* APPROVED/NEEDS_REVISION verdict and a revision loop → you approve (interrupt) → publish to `kb/` + reload. Ask the question before and after: ticket, then answer. 2–3 model calls per article. |
+| "It kept asking for my email — how do I say no? And can it tell I'm annoyed?" | `withdraw` + `temperature` nodes in `app/src/graph.ts`; ARCHITECTURE §3b (flow + three rules) | *no* → draft dropped. *NO, stop asking!!* → one "Is everything alright?" → *not really* → high-priority handoff to a person; *fine* → closed. Never asks twice. |
 | "What survives on AWS?" | `CHECKPOINT_DB` (SqliteSaver), `TICKETS_BACKEND=sqlite` (node:sqlite), `deploy/ec2/backup.sh` | `sudo systemctl restart smartdesk` → conversation and tickets are still there; a parked review card resumes after the restart. Terminate the instance → gone. ARCHITECTURE §2d has the where-data-lives table. |
 
 Fallbacks when a learner drills in: `API_TOKEN` (bearer on `/api/*`, off by default); RDS = `PostgresSaver` in

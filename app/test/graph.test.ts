@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HumanMessage } from "@langchain/core/messages";
-import { Command } from "@langchain/langgraph";
+import { Command, MemorySaver } from "@langchain/langgraph";
 import { FakeListChatModel } from "@langchain/core/utils/testing";
 import { buildIndex, loadChunks, search, getArticle, listCategories } from "../../mcp-server/src/knowledgeBase.js";
 import { MemoryBackend } from "../../mcp-server/src/tickets.js";
@@ -167,4 +167,75 @@ test("C.2 across desks: a bare ticket id after the list stays on the same desk a
   assert.match(String(s.messages.at(-1)!.content), /MEM-2 Dog in the office — Open[\s\S]*allergies on the floor/);
   // the id formats of the other backends must be recognised too (the old pattern only knew "#42" and "MEM-n")
   for (const id of ["LOCAL-16", "DB-3", "#42"]) assert.match(id, TICKET_ID_RE, id);
+});
+
+test("escalation can be withdrawn: 'no' while the desk waits for an email drops the draft instead of re-asking (regression)", async () => {
+  const { tools, backend } = await localTools();
+  // scripted (τ=0.45: the dog question scores ≈0.35 → gate 1 escalates without an answer call; sick days scores ≈0.47 → answered): classify(question) → draft_ticket → [regex: no] → classify(question) → answer(sufficient)
+  const llm = scriptedLlm([
+    { intent: "question" }, { summary: "Dog in the office", description: "asked", category: "hr", priority: "low" },
+    { intent: "question" }, { answer: "You get 8 sick days per year.", sufficient: true, source: "Leave policy" },
+  ]);
+  const g = buildGraph(llm, tools, { threshold: 0.45 });
+  const cfg = { configurable: { thread_id: "w1" } };
+  let s = await g.invoke({ messages: [new HumanMessage("Can I bring my dog to the office?")] }, cfg);
+  assert.equal(s.awaiting, "email_for_ticket");
+  assert.match(String(s.messages.at(-1)!.content), /What's your work email/);
+  s = await g.invoke({ messages: [new HumanMessage("no ticket, thanks")] }, cfg);
+  assert.equal(s.awaiting, undefined); assert.equal(s.pendingTicket, undefined);
+  assert.match(String(s.messages.at(-1)!.content), /won't file the ticket/);
+  assert.match(s.trace.join(" | "), /classify: confirm_no \(regex, withdrawing\)[\s\S]*withdraw: the ticket dropped/);
+  assert.equal((await backend.listAll()).length, 0, "nothing was filed");
+  // the conversation continues normally afterwards
+  s = await g.invoke({ messages: [new HumanMessage("How many sick days do I get?")] }, cfg);
+  assert.match(String(s.messages.at(-1)!.content), /8 sick days/);
+});
+
+test("temperature check: a frustrated decline gets one probe; 'not really' hands off as a high-priority ticket; a calm 'fine' closes; never probed twice", async () => {
+  const { tools, backend } = await localTools();
+  const draft = { summary: "Dog in the office", description: "asked", category: "hr", priority: "low" };
+  // frustrated path: classify(question) → [gate1] → draft → [regex: no, frustrated] → [regex: temperature → frustrated] → provide_email(regex) → confirm(interrupt)
+  const llm = scriptedLlm([{ intent: "question" }, draft]);
+  const g = buildGraph(llm, tools, { threshold: 0.45, checkpointer: new MemorySaver() });
+  const cfg = { configurable: { thread_id: "tc1" } };
+  let s = await g.invoke({ messages: [new HumanMessage("Can I bring my dog to the office?")] }, cfg);
+  s = await g.invoke({ messages: [new HumanMessage("NO. Stop asking me the same thing!!")] }, cfg);
+  assert.equal(s.awaiting, "temperature_check"); assert.equal(s.probed, true);
+  assert.match(String(s.messages.at(-1)!.content), /Is everything alright/);
+  assert.match(s.trace.join(" | "), /probe: temperature check \(frustration cue\)/);
+  s = await g.invoke({ messages: [new HumanMessage("not really, this is useless")] }, cfg);
+  assert.equal(s.mood, "frustrated"); assert.equal(s.awaiting, "email_for_ticket"); assert.equal(s.pendingTicket?.priority, "high");
+  assert.match(String(s.messages.at(-1)!.content), /hand this straight to a person[\s\S]*high priority/);
+  s = await g.invoke({ messages: [new HumanMessage("jane@nimbusworks.example")] }, cfg);
+  const st = await g.getState(cfg);
+  assert.ok(st.tasks.some((t: any) => t.interrupts?.length), "paused on the confirm interrupt");
+  s = await g.invoke(new Command({ resume: "yes" }), cfg);
+  const filed = await backend.listAll();
+  assert.equal(filed.length, 1); assert.equal(filed[0].priority, "high");
+  assert.match(s.trace.join(" | "), /create_ticket: MEM-1/);
+
+  // calm path: same start, "no thanks, this is annoying" → probe → "fine, just busy" → closed, nothing filed, draft gone
+  const llm2 = scriptedLlm([{ intent: "question" }, draft]);
+  const g2 = buildGraph(llm2, tools, { threshold: 0.45, checkpointer: new MemorySaver() });
+  const cfg2 = { configurable: { thread_id: "tc2" } };
+  await g2.invoke({ messages: [new HumanMessage("Can I bring my dog to the office?")] }, cfg2);
+  s = await g2.invoke({ messages: [new HumanMessage("no thanks, this is annoying")] }, cfg2);
+  assert.equal(s.awaiting, "temperature_check");
+  s = await g2.invoke({ messages: [new HumanMessage("fine, just busy")] }, cfg2);
+  assert.equal(s.mood, "neutral"); assert.equal(s.awaiting, undefined); assert.equal(s.pendingTicket, undefined);
+  assert.match(String(s.messages.at(-1)!.content), /Glad to hear it/);
+  assert.equal((await backend.listAll()).length, 1, "nothing new filed");
+
+  // a plain "no" never probes; and after one probe a second frustrated decline just drops
+  const llm3 = scriptedLlm([{ intent: "question" }, draft, { intent: "question" }, draft]);
+  const g3 = buildGraph(llm3, tools, { threshold: 0.45, checkpointer: new MemorySaver() });
+  const cfg3 = { configurable: { thread_id: "tc3" } };
+  await g3.invoke({ messages: [new HumanMessage("Can I bring my dog to the office?")] }, cfg3);
+  s = await g3.invoke({ messages: [new HumanMessage("no")] }, cfg3);
+  assert.equal(s.awaiting, undefined); assert.doesNotMatch(String(s.messages.at(-1)!.content), /everything alright/);
+  await g3.invoke({ messages: [new HumanMessage("Can I bring my cat to the office?")] }, cfg3);
+  s = await g3.invoke({ messages: [new HumanMessage("no, this is useless")] }, cfg3);      // 2nd failure + cue → probe
+  assert.equal(s.awaiting, "temperature_check");
+  s = await g3.invoke({ messages: [new HumanMessage("fine")] }, cfg3);
+  assert.equal(s.probed, true);
 });

@@ -120,6 +120,8 @@ stateDiagram-v2
   classify --> answer: intent = question
   classify --> status: intent = ticket_status
   classify --> smalltalk: intent = greeting / out_of_scope
+  classify --> withdraw: "no" / "never mind" while an email is awaited → draft dropped, nothing filed (or one temperature check, §3b)
+  classify --> temperature: the reply to "is everything alright?" → neutral: close · frustrated: hand off to a person
   answer --> respond: confidence ≥ τ and self-check OK
   answer --> escalate: low confidence or self-check says insufficient
   escalate --> respond: email missing → ask for it (draft checkpointed)
@@ -135,6 +137,41 @@ stateDiagram-v2
 ```
 
 State (`AgentState`): `messages`, `intent`, `email?`, `pendingTicket?` (summary, description, category, priority), `retrieved[]` (chunk ids + scores), `confidence`, `sufficient`, `trace[]`. The checkpointer persists state per `thread_id`, so `email` survives across turns (CNV-2) and `pendingTicket` survives the human-in-the-loop pause. `escalate` (drafts) and `confirm` (interrupts) are separate nodes on purpose: the checkpoint taken before `interrupt()` already contains the draft, so resuming never re-calls the model.
+
+### 3b. Withdrawing, and the temperature check (v2)
+
+A help desk must let people *stop*. A "no" while the desk is waiting for an email drops the draft — the old graph
+re-asked for the email forever. And when the "no" carries evidence that the person is unhappy, a smart desk does one
+thing a sentiment classifier cannot: it **asks**, once.
+
+```mermaid
+flowchart TD
+  Q[question the KB cannot answer] --> E["escalate: offer a ticket,<br/>ask for email (draft parked)"]
+  E --> N{user says no}
+  N -->|plain no| W["withdraw: 'No problem — I won't file it.'<br/>draft dropped"]
+  N -->|"frustration cue (shouting, 'useless',<br/>'keep asking') OR 2nd unanswered question"| P{"probed already<br/>this conversation?"}
+  P -->|yes| W
+  P -->|no| T["probe, once: 'No problem, I'll drop it.<br/>Is everything alright — did I miss<br/>what you were after?'"]
+  T --> R{reply}
+  R -->|"'fine', 'all good', anything calm"| C["close: 'Glad to hear it.'<br/>draft dropped, nothing stored"]
+  R -->|"'not really', 'this is useless'"| H["handoff: parked draft → priority HIGH,<br/>note 'asked for a person'"]
+  H -->|email known| K["confirm card → human says yes → ticket"]
+  H -->|email unknown| M["one question for the email,<br/>then the confirm card"]
+  R -->|a new question| A[answer it; draft dropped]
+```
+
+Three rules keep this from becoming a creepy or needy bot — write them into your own design doc before coding:
+
+| Rule | In the code |
+|---|---|
+| **Probe only on evidence, at most once per conversation.** Most "no"s are just "no". | `FRUSTRATION_RE` on the decline, or ≥2 `gate1/gate2` escalations in `trace`; `probed` flag in state — a second cue later just drops |
+| **The probe is an exit ramp, not a retention tactic.** It routes to a person or closes; it never loops back to "shall I file a ticket?" | `temperature` node has two exits: `END` or `confirm`; the escalate node is not reachable from it |
+| **Use the answer for this conversation only.** Priority, tone, handoff — not a per-person mood record. | `mood` lives in the thread state; `/ops` sees only the trace line, aggregated |
+
+Where a real classifier would go: add `sentiment` to `ClassifyOut` (one more field on a call you already make) and use it
+as a *third* source of evidence, after the regex and an exemplar-similarity check with the embedder you already have —
+the same layered-gate pattern as retrieval (cheap and exact → cheap and fuzzy → the model). Measure it like retrieval:
+a labelled set of two-turn exchanges, precision of "probe fired" above 0.8, zero probes on neutral declines.
 
 ## 4. Sequence: answer from the knowledge base (ANS-1)
 

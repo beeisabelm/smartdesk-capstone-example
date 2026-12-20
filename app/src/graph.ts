@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { Tools, Hit } from "./tools.js";
 import { computeConfidence, thresholdFromEnv } from "./confidence.js";
 
-export const Intent = z.enum(["question", "ticket_status", "greeting", "out_of_scope", "provide_email", "confirm_yes", "confirm_no"]);
+export const Intent = z.enum(["question", "ticket_status", "greeting", "out_of_scope", "provide_email", "confirm_yes", "confirm_no", "temperature_reply"]);
 export type Intent = z.infer<typeof Intent>;
 
 // Ticket draft schema, per profile (the category enum is the profile's). OpenAI's strict structured-output mode rejects
@@ -33,7 +33,9 @@ export const AgentState = Annotation.Root({
   retrieved: Annotation<Hit[]>({ reducer: (_a, b) => b, default: () => [] }),
   confidence: Annotation<number>({ reducer: (_a, b) => b, default: () => 0 }),
   sufficient: Annotation<boolean | undefined>(),
-  awaiting: Annotation<"email_for_ticket" | "email_for_status" | undefined>(),
+  awaiting: Annotation<"email_for_ticket" | "email_for_status" | "temperature_check" | undefined>(),
+  probed: Annotation<boolean | undefined>(),   // the temperature check has been asked once in this conversation (never twice)
+  mood: Annotation<"neutral" | "frustrated" | undefined>(),
   trace: Annotation<string[]>({ reducer: (a, b) => a.concat(b), default: () => [] }), // audit log per turn
   profile: Annotation<string | undefined>(),   // which profile answered (set by `route`, or pinned by the caller)
   pinned: Annotation<boolean | undefined>(),   // caller pinned the profile (/use <name>): the router keeps it
@@ -44,6 +46,9 @@ const lastHuman = (s: S) => [...s.messages].reverse().find((m) => m._getType() =
 const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 // A ticket id as any backend writes it: "#42" (GitHub), "LOCAL-7" (file), "DB-3" (sqlite), "MEM-1" (memory).
 export const TICKET_ID_RE = /#\d+|\b[A-Z]{2,8}-\d+\b/i;
+// Cues that a decline is not a plain "no": insults, repetition complaints, shouting, stacked punctuation.
+const FRUSTRATION_RE = /useless|ridiculous|pointless|waste|annoying|terrible|awful|stupid|keep asking|stop asking|same (thing|question)|again and again|not helping|!{2,}|\b[A-Z]{4,}\b/;
+const DECLINE_RE = /^\s*(no|nope|nah|n|cancel|never\s?mind|forget it|skip|stop|don'?t|do not|no (ticket|thanks|thank you|need))\b/i;
 
 export type ProfileSet = { profiles: Profile[]; toolsByProfile: Record<string, Tools> };
 
@@ -102,6 +107,14 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     // Cheap deterministic paths first (no model call): bare email, yes/no while a ticket is pending.
     const em = text.match(EMAIL_RE)?.[0];
     if (em && text.trim().split(/\s+/).length <= 4) return { intent: "provide_email", email: em.toLowerCase(), trace: [`classify: provide_email (regex)`] };
+    // Answer to the temperature check: anything that reads as "no / not really / <frustration cue>" is frustrated, the rest neutral.
+    // (A long message or a real question at this point falls through to the model and drops the parked draft.)
+    if (s.awaiting === "temperature_check" && (text.trim().split(/\s+/).length <= 8 || FRUSTRATION_RE.test(text))) {
+      const mood = FRUSTRATION_RE.test(text) || /^\s*(no|nope|not really|it'?s not|nothing is)\b/i.test(text) ? "frustrated" : "neutral";
+      return { intent: "temperature_reply", mood, trace: [`classify: temperature_reply (regex) → ${mood}`] };
+    }
+    // "no" / "never mind" / "no ticket" while we are waiting for an email: the user is withdrawing, not answering a question.
+    if (s.awaiting && DECLINE_RE.test(text)) return { intent: "confirm_no", trace: ["classify: confirm_no (regex, withdrawing)"] };
     // TODO(student): tune this prompt; consider few-shot examples from docs/EVALUATION.md.
     let out: z.infer<typeof ClassifyOut>;
     try { out = (await llm.withStructuredOutput(ClassifyOut, { name: "classify" }).invoke([
@@ -113,7 +126,9 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
       const intent: Intent = /ticket|status|update/.test(t) ? "ticket_status" : /^(hi|hello|hey|thanks)/.test(t) ? "greeting" : "question";
       return { intent, trace: [`classify: model unavailable (${e?.message ?? e}) → keyword fallback ${intent}`] };
     }
-    return { intent: out.intent, email: out.email?.toLowerCase() || s.email, trace: [`classify: ${out.intent}`] };
+    // A fresh question or status request while an email is pending abandons the old draft — it must not resurface on a later "yes".
+    const drop = s.awaiting && (out.intent === "question" || out.intent === "ticket_status" || out.intent === "out_of_scope") ? { awaiting: undefined, pendingTicket: undefined } : {};
+    return { ...drop, intent: out.intent, email: out.email?.toLowerCase() || s.email, trace: [`classify: ${out.intent}${s.awaiting && "awaiting" in drop ? " (pending draft dropped)" : ""}`] };
   }
 
   // ---- answer (gate 1: retrieval confidence; gate 2: model self-check) ----------------------
@@ -199,6 +214,36 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     return { trace: [`smalltalk: ${s.intent}`], messages: [new AIMessage(signed(s, multi ? `${msg} (Loaded profiles: ${set.profiles.map((p) => p.name).join(", ")} — I route by question; say "/use <profile>" to pin one.)` : msg))] };
   }
 
+  // ---- withdraw: the user declined while we were waiting for an email — drop the draft, no ticket ----------------
+  async function withdraw(s: S): Promise<Partial<S>> {
+    const what = s.awaiting === "email_for_status" ? "the status lookup" : `the ${P(s).ticketNoun}`;
+    // Temperature check — asked at most once per conversation, and only on evidence: a frustration cue in the decline,
+    // or this is already the second time we failed to answer. A plain "no" gets a plain "no problem".
+    const failures = s.trace.filter((t) => /gate1: escalate|gate2: model says insufficient/.test(t)).length;
+    const evidence = FRUSTRATION_RE.test(lastHuman(s)) ? "frustration cue" : failures >= 2 ? `${failures} unanswered questions` : null;
+    if (evidence && !s.probed && s.pendingTicket) {
+      return { awaiting: "temperature_check", probed: true, trace: [`withdraw: ${what} parked`, `probe: temperature check (${evidence})`],
+        messages: [new AIMessage(signed(s, `No problem, I'll drop ${what}. Is everything alright — did I miss what you were actually after?`))] };
+    }
+    return { pendingTicket: undefined, awaiting: undefined, trace: [`withdraw: ${what} dropped${evidence && s.probed ? " (already probed once — not asking again)" : ""}`], messages: [new AIMessage(signed(s, `No problem — I won't file ${what}. Ask me anything else whenever you like.`))] };
+  }
+
+  // ---- temperature: what the user said to "is everything alright?" ------------------------------------------------
+  // neutral → close cleanly, nothing filed. frustrated → hand off to a person: the parked draft becomes a high-priority
+  // ticket for the team, with the email we already have (or one question for it) — never back to "shall I file a ticket?".
+  async function temperature(s: S): Promise<Partial<S>> {
+    if (s.mood !== "frustrated" || !s.pendingTicket) {
+      return { pendingTicket: undefined, awaiting: undefined, trace: ["temperature: neutral → closed"], messages: [new AIMessage(signed(s, `Glad to hear it. Ask me anything else whenever you like.`))] };
+    }
+    const draft: PendingTicket = { ...s.pendingTicket, priority: "high", description: `${s.pendingTicket.description}
+
+The ${P(s).audience} was frustrated after the assistant could not answer; they asked for a person. Please reply directly.` };
+    if (!s.email) {
+      return { pendingTicket: draft, awaiting: "email_for_ticket", trace: ["temperature: frustrated → handoff, need email"], messages: [new AIMessage(signed(s, `I'm sorry about that. I'll hand this straight to a person on ${P(s).team} as high priority. ${P(s).emailPrompt}`))] };
+    }
+    return { pendingTicket: draft, awaiting: undefined, trace: ["temperature: frustrated → handoff"], messages: [new AIMessage(signed(s, `I'm sorry about that. I'll hand this straight to a person on ${P(s).team} as high priority.`))] };
+  }
+
   // After an email arrives, continue whatever was pending — tracked in state, not inferred from message text.
   function afterEmail(s: S): "escalate" | "status" | "smalltalk" {
     if (s.awaiting === "email_for_ticket" || s.pendingTicket) return "escalate";
@@ -210,6 +255,8 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     .addNode("route", route)
     .addNode("classify", classify)
     .addNode("answer", answer)
+    .addNode("withdraw", withdraw)
+    .addNode("temperature", temperature)
     .addNode("escalate", escalate)
     .addNode("confirm", confirm)
     .addNode("status", status)
@@ -221,15 +268,19 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
         case "question": return "answer";
         case "ticket_status": return "status";
         case "provide_email": return afterEmail(s);
-        case "confirm_yes": case "confirm_no": return s.pendingTicket ? "escalate" : "smalltalk";
+        case "confirm_no": return s.awaiting || s.pendingTicket ? "withdraw" : "smalltalk";
+        case "temperature_reply": return "temperature";
+        case "confirm_yes": return s.pendingTicket ? "escalate" : "smalltalk";
         default: return "smalltalk";
       }
-    }, { answer: "answer", status: "status", escalate: "escalate", smalltalk: "smalltalk" })
+    }, { answer: "answer", status: "status", escalate: "escalate", smalltalk: "smalltalk", withdraw: "withdraw", temperature: "temperature" })
     .addConditionalEdges("answer", (s: S) => (s.sufficient ? END : "escalate"), { [END]: END, escalate: "escalate" })
     .addConditionalEdges("escalate", (s: S) => (s.email && s.pendingTicket ? "confirm" : END), { confirm: "confirm", [END]: END })
     .addEdge("confirm", END)
     .addEdge("status", END)
-    .addEdge("smalltalk", END);
+    .addEdge("smalltalk", END)
+    .addEdge("withdraw", END)
+    .addConditionalEdges("temperature", (s: S) => (s.mood === "frustrated" && s.email && s.pendingTicket ? "confirm" : END), { confirm: "confirm", [END]: END });
 
   // The checkpointer is where conversations live. MemorySaver = this process only; pass a SqliteSaver (CHECKPOINT_DB,
   // see app/src/checkpointer.ts) and the same thread id survives a restart — ADR-0005 step 1, no other change.
