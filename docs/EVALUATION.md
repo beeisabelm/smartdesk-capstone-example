@@ -66,6 +66,8 @@ embedding cache (`<kb>/.index.json`) is built on the first run (≈ one call per
 | `KB_RETRIEVER=vector` (text-embedding-3-small, cosine) — run `KB_RETRIEVER=vector npm run eval` | _fill_ | | | | | | |
 | `KB_RETRIEVER=hybrid` (RRF k=60 of BM25 + vector) — run `KB_RETRIEVER=hybrid npm run eval` | _fill_ | | | | | | |
 
+`notebooks/01_retrieval_eval.ipynb` runs all three modes for every profile and prints these rows ready to paste (`notebooks/out/eval-summary.md`).
+
 ¹ Item 17 (monitor flicker) was reclassified as a model-gate case: the equipment article legitimately matches on its `monitor` tag, so gate 1 cannot catch it; the self-check must. Gate-1 recall is therefore measured on the three hard gaps (parking, gym, visa).
 
 **Honest caveats.** τ and K were tuned on this same 25-item set, so these numbers are optimistic; item 12 ("When is payday?") sits at 0.451 against τ=0.45. A student submission should add a held-out set of 10–15 questions written *after* tuning and report both. The baseline row is kept on purpose: it shows that "When is payday?" matched a `## When` heading in the equipment article before `when` became a stop word — the kind of retrieval bug only an eval set surfaces.

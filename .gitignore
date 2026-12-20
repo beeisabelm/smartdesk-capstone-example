@@ -10,7 +10,11 @@ data/*.sqlite*
 **/.index.json
 backups/
 *.pem
-data/turns.jsonl
+**/data/turns.jsonl
 
 
 notes/
+
+# notebooks
+notebooks/out/
+.ipynb_checkpoints/

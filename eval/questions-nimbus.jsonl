@@ -23,3 +23,5 @@
 {"id":23,"text":"Did anyone look at my VPN issue?","expected":"status"}
 {"id":24,"text":"Hi there!","expected":"smalltalk"}
 {"id":25,"text":"What's the weather in Austin?","expected":"out_of_scope"}
+{"id":26,"text":"Can I take my cat to work?","expected":"escalate","note":"workplace policy the KB lacks → ticket, never out_of_scope (classifier regression)"}
+{"id":27,"text":"Is there a dress code on Fridays?","expected":"escalate","note":"same: unknown policy question → ticket"}
