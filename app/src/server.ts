@@ -26,6 +26,7 @@ import { makeTools, type Tools } from "./tools.js";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { buildGraph } from "./graph.js";
 import { demo as pipelineDemo } from "./demo/pipeline.js";
+import { sentimentFromEnv } from "./sentiment.js";
 import { checkpointerFromEnv } from "./checkpointer.js";
 import { TurnLog, UsageCollector, columnsFromTrace, type TurnRecord } from "./ops.js";
 import { buildStudio, findGaps, studioView } from "./studio/kbStudio.js";
@@ -250,7 +251,8 @@ export async function main() {
   const toolsByProfile = Object.fromEntries(loadedProfiles.map((p, i) => [p.name, makeTools(clients[i])]));
   const cp = checkpointerFromEnv();
   let studio: AppDeps["studio"];
-  try { const llm = await makeLlm(); graph = buildGraph(llm, { profiles: loadedProfiles, toolsByProfile }, { checkpointer: cp.saver }); studio = { llm, toolsByProfile, checkpointer: cp.saver }; }
+  try { const llm = await makeLlm(); const sent = sentimentFromEnv(); console.error(`sentiment layers: ${sent.layers.join(", ") || "none"}`);
+    graph = buildGraph(llm, { profiles: loadedProfiles, toolsByProfile }, { checkpointer: cp.saver, sentiment: sent.analyzer }); studio = { llm, toolsByProfile, checkpointer: cp.saver }; }
   catch (e: any) { notReady = `Model not configured: ${e?.message ?? e}`; console.error(`[server] ${notReady}`); }
   let ticketsHandler: AppDeps["ticketsHandler"];
   if (["file", "sqlite"].includes(process.env.TICKETS_BACKEND ?? "file")) {

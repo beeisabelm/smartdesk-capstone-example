@@ -18,7 +18,7 @@ import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 
 export interface TurnRecord {
   ts: string; sessionId: string; profile?: string; intent?: string; ms: number;
-  route?: string; retriever?: string; topHit?: string; topScore?: number; confidence?: number; gate1?: string; gate2?: string;
+  route?: string; retriever?: string; sentiment?: string; topHit?: string; topScore?: number; confidence?: number; gate1?: string; gate2?: string;
   outcome: "answer" | "escalate" | "interrupt" | "ticket" | "status" | "smalltalk" | "error" | "other";
   llmCalls: number; inputTokens: number; outputTokens: number; cachedTokens: number; llmMs: number; error?: string;
 }
@@ -55,6 +55,7 @@ export function columnsFromTrace(trace: string[]): Partial<TurnRecord> {
     else if ((m = t.match(/^gate1: (.+)/))) out.gate1 = m[1];
     else if ((m = t.match(/^gate2: (.+)/))) out.gate2 = m[1];
     else if ((m = t.match(/^retriever: (\w+)/))) out.retriever = m[1];
+    else if ((m = t.match(/^sentiment: (\w+)(?: ([\d.]+))? \((\w+)/))) out.sentiment = `${m[1]}${m[2] ? " " + m[2] : ""} ${m[3]}`;
   }
   return out;
 }
