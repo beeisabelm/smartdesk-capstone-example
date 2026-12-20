@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EXEMPLARS, exemplarAnalyzer, layered, regexAnalyzer, format } from "../src/sentiment.js";
+import { EXEMPLARS, exemplarAnalyzer, comprehendAnalyzer, layered, regexAnalyzer, format } from "../src/sentiment.js";
 
 // A deterministic toy embedder: bag of character trigrams → fixed-size vector. Good enough for nearest-neighbour on short phrases.
 const toyEmbed = async (texts: string[]) => texts.map((t) => {
@@ -38,4 +38,26 @@ test("layered: regex first, exemplars only when the regex is silent; a failing l
   const r = await layered(regexAnalyzer(), broken).analyze("fine");
   assert.equal(r.mood, "neutral"); assert.match(r.nearest ?? "", /failed: quota/);
   assert.match(format({ mood: "frustrated", score: 0.86, layer: "exemplars", nearest: "I give up" }), /^sentiment: frustrated 0.86 \(exemplars ≈ "I give up"\)$/);
+});
+
+test("comprehend layer: maps DetectSentiment to a mood (label NEGATIVE, or Negative ≥ tau); a fake client, no network", async () => {
+  const calls: any[] = [];
+  const fake = { send: async (cmd: any) => { calls.push(cmd.input); const t: string = cmd.input.Text;
+    return t.includes("same thing") ? { Sentiment: "NEGATIVE", SentimentScore: { Positive: 0.01, Negative: 0.67, Neutral: 0.31, Mixed: 0.01 } }
+         : t.includes("busy") ? { Sentiment: "NEUTRAL", SentimentScore: { Positive: 0.1, Negative: 0.62, Neutral: 0.2, Mixed: 0.08 } }
+         : { Sentiment: "POSITIVE", SentimentScore: { Positive: 0.9, Negative: 0.02, Neutral: 0.08, Mixed: 0 } }; } };
+  const a = comprehendAnalyzer({ client: fake, negativeTau: 0.7 });
+  const r = await a.analyze("you keep asking me the same thing");
+  assert.deepEqual(r, { mood: "frustrated", score: 0.67, layer: "comprehend", nearest: "negative" });   // the label wins even below tau
+  assert.equal((await a.analyze("fine, just busy")).mood, "neutral");                                     // NEUTRAL label, 0.62 < 0.7
+  assert.equal((await comprehendAnalyzer({ client: fake, negativeTau: 0.6 }).analyze("fine, just busy")).mood, "frustrated"); // tau decides
+  assert.equal((await a.analyze("thanks, all good")).mood, "neutral");
+  assert.equal(calls[0].LanguageCode, "en");
+  // in the ladder it is only reached when the cheaper layers are silent
+  const seen: string[] = []; const spy = { analyze: async (t: string) => { seen.push(t); return a.analyze(t); } };
+  const ladder = layered(regexAnalyzer(), spy);
+  await ladder.analyze("this is USELESS"); assert.equal(seen.length, 0);
+  const fake2 = { send: async () => ({ Sentiment: "NEGATIVE", SentimentScore: { Positive: 0, Negative: 0.8, Neutral: 0.2, Mixed: 0 } }) };
+  const ladder2 = layered(regexAnalyzer(), { analyze: async (t: string) => { seen.push(t); return comprehendAnalyzer({ client: fake2 }).analyze(t); } });
+  assert.equal((await ladder2.analyze("I already told you no")).layer, "comprehend"); assert.equal(seen.length, 1);   // quiet phrase: regex silent
 });

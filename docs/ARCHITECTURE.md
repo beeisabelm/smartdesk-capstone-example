@@ -168,10 +168,31 @@ Three rules keep this from becoming a creepy or needy bot — write them into yo
 | **The probe is an exit ramp, not a retention tactic.** It routes to a person or closes; it never loops back to "shall I file a ticket?" | `temperature` node has two exits: `END` or `confirm`; the escalate node is not reachable from it |
 | **Use the answer for this conversation only.** Priority, tone, handoff — not a per-person mood record. | `mood` lives in the thread state; `/ops` sees only the trace line, aggregated |
 
-Where a real classifier would go: add `sentiment` to `ClassifyOut` (one more field on a call you already make) and use it
-as a *third* source of evidence, after the regex and an exemplar-similarity check with the embedder you already have —
-the same layered-gate pattern as retrieval (cheap and exact → cheap and fuzzy → the model). Measure it like retrieval:
-a labelled set of two-turn exchanges, precision of "probe fired" above 0.8, zero probes on neutral declines.
+#### The sentiment ladder (`app/src/sentiment.ts`) — same shape as the retrieval gates
+
+`analyze(text)` is one interface with three implementations, consulted cheapest-first and **only on two turns per
+conversation**: the decline, and the reply to the temperature check. Never on every message.
+
+| Layer | What | Cost | Status |
+|---|---|---|---|
+| 1 `regex` | `FRUSTRATION_RE`: shouting, `!!`, "useless", "keep asking", "same thing" | free, exact, no false positives on a plain "no" | built |
+| 2 `exemplars` | nearest neighbour among ~30 labelled phrases (`EXEMPLARS`), embedded once with the retriever's embedder (`text-embedding-3-small`), cosine ≥ `SENTIMENT_TAU` (0.8) | one embedding call per analysed turn; bank cached in `data/sentiment-exemplars.json` | built; `SENTIMENT_LAYERS=regex,exemplars` |
+| 3 `comprehend` | **Amazon Comprehend `DetectSentiment`** through the instance's IAM role (`ComprehendReadOnly`; no keys in `.env`): `Sentiment` POSITIVE/NEGATIVE/NEUTRAL/MIXED + `SentimentScore`; frustrated when the label is NEGATIVE or `Negative ≥ SENTIMENT_NEGATIVE_TAU` (0.6). `DetectTargetedSentiment` (sentiment per entity — "the bot", "the ticket") is the natural next step for the handoff note | a paid call (fractions of a cent); ~150 ms | built; `SENTIMENT_LAYERS=regex,exemplars,comprehend` |
+| 3′ other vendor | Azure AI Language — sentiment + opinion mining: `POST {endpoint}/language/:analyze-text?api-version=2023-04-15-preview`, header `Ocp-Apim-Subscription-Key`, body `{kind:"SentimentAnalysis", parameters:{opinionMining:"True"}, analysisInput:{documents:[{id,language,text}]}}` → `documents[0].sentiment`, `confidenceScores`, `sentences[].targets[]` | free F0 tier to try | same interface, ~25 lines: an `azureAnalyzer()` returning `{ mood: negative ≥ 0.7 ? "frustrated" : "neutral", score, layer: "azure", nearest: <top negative target> }` — a good "own extension" if you have an Azure account |
+
+The first layer that says *frustrated* wins; a layer that throws is skipped (the regex always answers). Every result is
+one trace line — `sentiment: frustrated 0.86 (exemplars ≈ "you keep asking me the same thing")` — which `/ops` shows
+as a column, so you can audit *why* a probe fired. Measure it like retrieval: a labelled set of two-turn exchanges,
+precision of "probe fired" ≥ 0.8, zero probes on neutral declines; then tune `SENTIMENT_TAU` and the bank, not the code.
+
+Layers 1–2 run anywhere with the model key; layer 3 is the production answer — on the EC2
+box it needs one thing outside the repo: an instance role with `ComprehendReadOnly` (deploy/ec2/README.md §4b). The
+SDK finds the role by itself, which is the lesson: credentials belong to the machine's identity, not to `.env`.
+
+Why a ladder and not "just call the API on every message": cost and latency scale with turns, the regex catches the
+loud cases for free, the exemplar bank is a model you can read and argue about in a code review, and the hosted API
+is the right tool for the quiet, long, ambiguous messages — which are rare. Each layer only runs when the one before
+was not sure. That is the same argument as BM25 → vectors → hybrid, and the rubric rewards making it explicitly.
 
 ## 4. Sequence: answer from the knowledge base (ANS-1)
 

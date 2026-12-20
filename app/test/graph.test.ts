@@ -10,6 +10,7 @@ import { FakeListChatModel } from "@langchain/core/utils/testing";
 import { buildIndex, loadChunks, search, getArticle, listCategories } from "../../mcp-server/src/knowledgeBase.js";
 import { MemoryBackend } from "../../mcp-server/src/tickets.js";
 import { buildGraph, TICKET_ID_RE } from "../src/graph.js";
+import { exemplarAnalyzer, layered, regexAnalyzer } from "../src/sentiment.js";
 import type { Tools } from "../src/tools.js";
 
 const KB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../kb");
@@ -202,7 +203,7 @@ test("temperature check: a frustrated decline gets one probe; 'not really' hands
   s = await g.invoke({ messages: [new HumanMessage("NO. Stop asking me the same thing!!")] }, cfg);
   assert.equal(s.awaiting, "temperature_check"); assert.equal(s.probed, true);
   assert.match(String(s.messages.at(-1)!.content), /Is everything alright/);
-  assert.match(s.trace.join(" | "), /probe: temperature check \(frustration cue\)/);
+  assert.match(s.trace.join(" | "), /sentiment: frustrated \(regex\)[\s\S]*probe: temperature check \(frustration cue, regex\)/);
   s = await g.invoke({ messages: [new HumanMessage("not really, this is useless")] }, cfg);
   assert.equal(s.mood, "frustrated"); assert.equal(s.awaiting, "email_for_ticket"); assert.equal(s.pendingTicket?.priority, "high");
   assert.match(String(s.messages.at(-1)!.content), /hand this straight to a person[\s\S]*high priority/);
@@ -238,4 +239,21 @@ test("temperature check: a frustrated decline gets one probe; 'not really' hands
   assert.equal(s.awaiting, "temperature_check");
   s = await g3.invoke({ messages: [new HumanMessage("fine")] }, cfg3);
   assert.equal(s.probed, true);
+});
+
+test("layer 2 in the graph: a quiet-but-frustrated decline the regex misses is caught by the exemplar layer", async () => {
+  const { tools } = await localTools();
+  const toyEmbed = async (texts: string[]) => texts.map((t) => {
+    const v = new Array(256).fill(0); const x = ` ${t.toLowerCase().replace(/[^a-z' ]/g, "")} `;
+    for (let i = 0; i < x.length - 2; i++) { let h = 0; for (const c of x.slice(i, i + 3)) h = (h * 31 + c.charCodeAt(0)) & 0xffff; v[h % 256] += 1; }
+    return v;
+  });
+  const sentiment = layered(regexAnalyzer(), exemplarAnalyzer(toyEmbed, { model: "toy", tau: 0.5 }));
+  const llm = scriptedLlm([{ intent: "question" }, { summary: "Dog in the office", description: "asked", category: "hr", priority: "low" }]);
+  const g = buildGraph(llm, tools, { threshold: 0.45, checkpointer: new MemorySaver(), sentiment });
+  const cfg = { configurable: { thread_id: "l2" } };
+  await g.invoke({ messages: [new HumanMessage("Can I bring my dog to the office?")] }, cfg);
+  const s = await g.invoke({ messages: [new HumanMessage("no, I already told you no")] }, cfg);   // no shouting, no keyword → regex silent
+  assert.equal(s.awaiting, "temperature_check");
+  assert.match(s.trace.join(" | "), /sentiment: frustrated [\d.]+ \(exemplars ≈ "I already told you no"\)[\s\S]*probe: temperature check \(frustration cue, exemplars\)/);
 });

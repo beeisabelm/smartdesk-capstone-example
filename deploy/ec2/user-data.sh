@@ -24,7 +24,7 @@ alternatives --set node /usr/bin/node-22 || true
 alternatives --set npm /usr/bin/npm-22 || true
 node -v && npm -v
 
-# 2. Swap, so `npm ci` survives on a 1 GB micro (harmless on the t2.xlarge the lab prescribes).
+# 2. Swap, so `npm ci` survives on a 1 GB micro (harmless on a t2.xlarge).
 if [ ! -f /swapfile ]; then
   fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
   echo '/swapfile none swap sw 0 0' >> /etc/fstab

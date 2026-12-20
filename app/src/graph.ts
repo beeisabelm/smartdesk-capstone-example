@@ -10,6 +10,7 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { z } from "zod";
 import type { Tools, Hit } from "./tools.js";
 import { computeConfidence, thresholdFromEnv } from "./confidence.js";
+import { FRUSTRATION_RE, regexAnalyzer, format as fmtSentiment, type SentimentAnalyzer } from "./sentiment.js";
 
 export const Intent = z.enum(["question", "ticket_status", "greeting", "out_of_scope", "provide_email", "confirm_yes", "confirm_no", "temperature_reply"]);
 export type Intent = z.infer<typeof Intent>;
@@ -46,13 +47,12 @@ const lastHuman = (s: S) => [...s.messages].reverse().find((m) => m._getType() =
 const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 // A ticket id as any backend writes it: "#42" (GitHub), "LOCAL-7" (file), "DB-3" (sqlite), "MEM-1" (memory).
 export const TICKET_ID_RE = /#\d+|\b[A-Z]{2,8}-\d+\b/i;
-// Cues that a decline is not a plain "no": insults, repetition complaints, shouting, stacked punctuation.
-const FRUSTRATION_RE = /useless|ridiculous|pointless|waste|annoying|terrible|awful|stupid|keep asking|stop asking|same (thing|question)|again and again|not helping|!{2,}|\b[A-Z]{4,}\b/;
 const DECLINE_RE = /^\s*(no|nope|nah|n|cancel|never\s?mind|forget it|skip|stop|don'?t|do not|no (ticket|thanks|thank you|need))\b/i;
 
 export type ProfileSet = { profiles: Profile[]; toolsByProfile: Record<string, Tools> };
 
-export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, opts: { threshold?: number; searchLimit?: number; routeThreshold?: number; checkpointer?: BaseCheckpointSaver } = {}) {
+export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, opts: { threshold?: number; searchLimit?: number; routeThreshold?: number; checkpointer?: BaseCheckpointSaver; sentiment?: SentimentAnalyzer } = {}) {
+  const sentiment = opts.sentiment ?? regexAnalyzer();   // layer 1 only unless the caller wires more (server: sentimentFromEnv)
   const threshold = opts.threshold ?? thresholdFromEnv();
   const searchLimit = opts.searchLimit ?? Number(process.env.SEARCH_LIMIT ?? 3);
   const routeThreshold = opts.routeThreshold ?? Number(process.env.ROUTE_THRESHOLD ?? 0.35);
@@ -110,8 +110,9 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     // Answer to the temperature check: anything that reads as "no / not really / <frustration cue>" is frustrated, the rest neutral.
     // (A long message or a real question at this point falls through to the model and drops the parked draft.)
     if (s.awaiting === "temperature_check" && (text.trim().split(/\s+/).length <= 8 || FRUSTRATION_RE.test(text))) {
-      const mood = FRUSTRATION_RE.test(text) || /^\s*(no|nope|not really|it'?s not|nothing is)\b/i.test(text) ? "frustrated" : "neutral";
-      return { intent: "temperature_reply", mood, trace: [`classify: temperature_reply (regex) → ${mood}`] };
+      const r = await sentiment.analyze(text);
+      const mood = r.mood === "frustrated" || /^\s*(no|nope|not really|it'?s not|nothing is)\b/i.test(text) ? "frustrated" : "neutral";
+      return { intent: "temperature_reply", mood, trace: [`classify: temperature_reply → ${mood}`, fmtSentiment(r)] };
     }
     // "no" / "never mind" / "no ticket" while we are waiting for an email: the user is withdrawing, not answering a question.
     if (s.awaiting && DECLINE_RE.test(text)) return { intent: "confirm_no", trace: ["classify: confirm_no (regex, withdrawing)"] };
@@ -220,12 +221,13 @@ export function buildGraph(llm: BaseChatModel, toolsOrSet: Tools | ProfileSet, o
     // Temperature check — asked at most once per conversation, and only on evidence: a frustration cue in the decline,
     // or this is already the second time we failed to answer. A plain "no" gets a plain "no problem".
     const failures = s.trace.filter((t) => /gate1: escalate|gate2: model says insufficient/.test(t)).length;
-    const evidence = FRUSTRATION_RE.test(lastHuman(s)) ? "frustration cue" : failures >= 2 ? `${failures} unanswered questions` : null;
+    const r = await sentiment.analyze(lastHuman(s));
+    const evidence = r.mood === "frustrated" ? `frustration cue, ${r.layer}` : failures >= 2 ? `${failures} unanswered questions` : null;
     if (evidence && !s.probed && s.pendingTicket) {
-      return { awaiting: "temperature_check", probed: true, trace: [`withdraw: ${what} parked`, `probe: temperature check (${evidence})`],
+      return { awaiting: "temperature_check", probed: true, trace: [fmtSentiment(r), `withdraw: ${what} parked`, `probe: temperature check (${evidence})`],
         messages: [new AIMessage(signed(s, `No problem, I'll drop ${what}. Is everything alright — did I miss what you were actually after?`))] };
     }
-    return { pendingTicket: undefined, awaiting: undefined, trace: [`withdraw: ${what} dropped${evidence && s.probed ? " (already probed once — not asking again)" : ""}`], messages: [new AIMessage(signed(s, `No problem — I won't file ${what}. Ask me anything else whenever you like.`))] };
+    return { pendingTicket: undefined, awaiting: undefined, trace: [fmtSentiment(r), `withdraw: ${what} dropped${evidence && s.probed ? " (already probed once — not asking again)" : ""}`], messages: [new AIMessage(signed(s, `No problem — I won't file ${what}. Ask me anything else whenever you like.`))] };
   }
 
   // ---- temperature: what the user said to "is everything alright?" ------------------------------------------------

@@ -2,7 +2,8 @@
 //   1. regex      free, exact: shouting, stacked punctuation, "useless", "keep asking" (FRUSTRATION_RE)
 //   2. exemplars  cheap, fuzzy: nearest neighbour among ~30 labelled phrases, embedded once with the same embedder the
 //                 retriever uses (OPENAI_API_KEY + EMBEDDING_MODEL), cached in data/sentiment-exemplars.json
-//   3. (a hosted API such as Azure Language sentiment / opinion mining — same interface, see docs/ARCHITECTURE.md §3b)
+//   3. comprehend Amazon Comprehend DetectSentiment through the instance's IAM role (no keys in .env). Azure Language
+//                 sentiment + opinion mining would be the same 25 lines with a different client (docs/ARCHITECTURE.md §3b).
 // The graph calls `analyze()` on at most two turns per conversation (the decline, and the reply to the temperature
 // check) — never on every message. Without a key, layer 2 is simply absent and the regex still works.
 import { createHash } from "node:crypto";
@@ -10,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export type Mood = "neutral" | "frustrated";
-export interface SentimentResult { mood: Mood; score?: number; layer: "regex" | "exemplars" | "none"; nearest?: string }
+export interface SentimentResult { mood: Mood; score?: number; layer: "regex" | "exemplars" | "comprehend" | "none"; nearest?: string }
 export interface SentimentAnalyzer { analyze(text: string): Promise<SentimentResult> }
 export type EmbedFn = (texts: string[]) => Promise<number[][]>;
 
@@ -97,8 +98,28 @@ export function openAiEmbedder(env = process.env): EmbedFn {
   };
 }
 
+/** Layer 3. Amazon Comprehend DetectSentiment. `client` is injectable for tests; by default the SDK finds the instance role. */
+export function comprehendAnalyzer(opts: { client?: { send(cmd: any): Promise<any> }; region?: string; negativeTau?: number } = {}): SentimentAnalyzer {
+  const negativeTau = opts.negativeTau ?? Number(process.env.SENTIMENT_NEGATIVE_TAU ?? 0.6);
+  let client = opts.client;
+  return {
+    async analyze(text) {
+      if (!client) {
+        const { ComprehendClient } = await import("@aws-sdk/client-comprehend");
+        client = new ComprehendClient({ region: opts.region ?? process.env.AWS_REGION ?? "us-east-1" });
+      }
+      const { DetectSentimentCommand } = await import("@aws-sdk/client-comprehend");
+      const r = await client!.send(new DetectSentimentCommand({ Text: text.slice(0, 5000), LanguageCode: "en" }));
+      const neg = r.SentimentScore?.Negative ?? 0;
+      const score = Number(neg.toFixed(2));
+      return { mood: r.Sentiment === "NEGATIVE" || neg >= negativeTau ? "frustrated" : "neutral", score, layer: "comprehend", nearest: String(r.Sentiment ?? "").toLowerCase() };
+    },
+  };
+}
+
 /**
- * SENTIMENT_LAYERS=regex (default without a key) | regex,exemplars (default with OPENAI_API_KEY) | none.
+ * SENTIMENT_LAYERS=regex (default without a key) | regex,exemplars (default with OPENAI_API_KEY) | regex,exemplars,comprehend | none.
+ * `comprehend` is opt-in: it needs AWS credentials (an EC2 instance role with ComprehendReadOnly on the box).
  * Returns { analyzer, layers } so the server can log what is active.
  */
 export function sentimentFromEnv(env = process.env, dataDir = "./data"): { analyzer: SentimentAnalyzer; layers: string[] } {
@@ -106,6 +127,7 @@ export function sentimentFromEnv(env = process.env, dataDir = "./data"): { analy
   const layers: SentimentAnalyzer[] = [], names: string[] = [];
   if (want.includes("regex")) { layers.push(regexAnalyzer()); names.push("regex"); }
   if (want.includes("exemplars") && env.OPENAI_API_KEY) { layers.push(exemplarAnalyzer(openAiEmbedder(env), { cacheFile: path.resolve(dataDir, "sentiment-exemplars.json") })); names.push("exemplars"); }
+  if (want.includes("comprehend")) { layers.push(comprehendAnalyzer({ region: env.AWS_REGION })); names.push("comprehend"); }
   return { analyzer: layered(...layers), layers: names };
 }
 

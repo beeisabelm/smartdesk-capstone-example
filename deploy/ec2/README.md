@@ -23,11 +23,11 @@ browser ──HTTP :80──▶ EC2 instance (Amazon Linux 2023)
 1. **The code must be reachable from the instance.** Push this repo to a public GitHub repo (see README → Before you push)
    and put its URL in `deploy/ec2/user-data.sh` (`REPO_URL=`). A private repo works too if you put a fine-grained
    read-only token in the URL (`https://<token>@github.com/<you>/<repo>.git`) — but then the token is visible in
-   the instance metadata, so only for a throwaway lab account.
+   the instance metadata, so only for a throwaway sandbox account.
 2. Have your model key ready to paste (the program OpenAI key, or an Anthropic key). It goes on the instance by hand
    in step 5, **never** in user data.
-3. Lab accounts (the Interview Kickstart CloudLabs one): open **Lab Control Panel → More Details → Policies** and
-   note the allowed region and instance types. Everything below was written for `us-east-1`. CloudShell is blocked
+3. On a training or sandbox account, check its policies first for the allowed region and instance types; the
+   examples below use `us-east-1` — substitute your region everywhere. Some sandboxes block CloudShell
    on that account, which is why we connect with EC2 Instance Connect instead.
 
 ## 1. Launch the instance (EC2 console)
@@ -38,7 +38,7 @@ EC2 → **Instances** → **Launch instances**. Fill the wizard top to bottom:
 |---|---|---|
 | Name and tags | `smartdesk-demo` | shows in the instance list and the video |
 | Application and OS Images | **Quick Start → Amazon Linux**, AMI = *Amazon Linux 2023* (the default), 64-bit x86 | has `dnf`, Node 22 packages and EC2 Instance Connect preinstalled |
-| Instance type | `t2.xlarge` (what the IK lab prescribes; 4 vCPU, 16 GB — `npm ci` takes ~1 min). Anything down to a micro works; user data adds swap | LangChain + LangGraph install is the heavy part |
+| Instance type | `t2.xlarge` (4 vCPU, 16 GB — `npm ci` takes ~1 min), or whatever your account allows. Anything down to a micro works; user data adds swap | LangChain + LangGraph install is the heavy part |
 | Key pair (login) | **Create new key pair** → `smartdesk`, RSA, .pem (downloads once; keep it) — or pick it if it exists | SSH from your own machine. (EC2 Instance Connect — the browser SSH — is denied on the IK lab account: `SendSSHPublicKey`. Personal accounts can use it instead and skip the key pair.) |
 | Network settings | keep the default VPC/subnet, **Auto-assign public IP: Enable** | the browser-based connect and your users need a public IPv4 |
 | Firewall (security groups) | *Create security group*: ✔ **Allow SSH traffic from Anywhere**, ✔ **Allow HTTP traffic from the internet**; after launch add **Custom TCP 8501 from 0.0.0.0/0** (EC2 → Security Groups → the group → Edit inbound rules) for the Streamlit UI | SSH for you, 80 for the chat, 8501 for the second UI. (Lock SSH to your IP for anything that lives longer than a demo.) |
@@ -100,6 +100,21 @@ Why not user data? Anything in user data can be read by any process on the box w
 service (`169.254.169.254`). `.env` is `chmod 600`, owned by `ec2-user`, and never leaves the machine. (Production
 answer: AWS Secrets Manager + an instance role — one slide, not this demo.)
 
+## 4b. Optional: let the box call Amazon Comprehend (sentiment layer 3)
+
+No keys — give the *instance* an identity (needs `iam:CreateRole` and `iam:PassRole`; some sandboxes deny them, in
+which case layers 1–2 are what you demo). IAM → Roles → **Create role** → trusted entity *AWS service* → use case
+**EC2** → policy **ComprehendReadOnly** → give it a name. Then
+EC2 → the instance → Actions → Security → **Modify IAM role** → pick it → Update. No restart. Check from the SSH session:
+
+```bash
+aws comprehend detect-sentiment --region <your-region> --language-code en --text "you keep asking me the same thing"
+```
+
+A `Sentiment`/`SentimentScore` block means the role works. Turn the layer on in `/opt/smartdesk/.env`:
+`SENTIMENT_LAYERS=regex,exemplars,comprehend` and `AWS_REGION=<your-region>`, then `sudo systemctl restart smartdesk`.
+The server logs `sentiment layers: regex, exemplars, comprehend` on start; `/ops` shows which layer decided each turn.
+
 ## 5. Demo it
 
 Reload `http://<public-ip>/` — green dot. Run the DEMO_SCRIPT scenarios in the web UI (the program key is shared and
@@ -129,7 +144,7 @@ Push a commit, then on the instance: `bash /opt/smartdesk/deploy/ec2/update.sh` 
 
 ## 7. Clean up
 
-EC2 → Instances → select → **Instance state → Terminate**. On the lab account the **Stop** button in the Lab Control
+EC2 → Instances → select → **Instance state → Terminate**. On a sandbox account the lab panel's own **Stop** button
 Panel tears the whole environment down — record first, stop after. Stopping (not terminating) an instance without
 an Elastic IP changes its public IP on the next start.
 
@@ -155,6 +170,6 @@ an Elastic IP changes its public IP on the next start.
 | Header says *Model not configured* after you added the key | Service not restarted, or the key line still starts with `#`. `grep -n API_KEY /opt/smartdesk/.env` then `sudo systemctl restart smartdesk`. |
 | `npm ci` killed / setup log stops | Out of memory on a micro: `free -m`; swap missing → rerun the swap lines from user-data, then `sudo -u ec2-user npm ci` in `/opt/smartdesk`. |
 | Model 429 / quota in the chat | A shared or low-quota key rate-limits — wait a minute; the UI shows the error and keeps the session. |
-| Instance Connect: "SendSSHPublicKey" failed | IAM on the lab account denies it → key pair + `ssh` (steps 1–2). Personal accounts: needs a public IP and SSH open to the Instance Connect range. |
+| Instance Connect: "SendSSHPublicKey" failed | the account's IAM policy denies it → key pair + `ssh` (steps 1–2). Personal accounts: needs a public IP and SSH open to the Instance Connect range. |
 | Launch wizard says "Unable to load content" | Only the page's text fallback; the wizard renders in a frame below it. Scroll; hard-refresh if truly blank. |
 | `git clone` failed in the setup log | Repo private or URL wrong → fix `REPO_URL`; rerun: `sudo bash -c 'cd /opt && rm -rf smartdesk && …'` or simply terminate and launch again (it is a 10-minute instance). |
