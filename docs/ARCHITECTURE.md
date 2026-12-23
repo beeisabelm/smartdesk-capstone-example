@@ -52,11 +52,11 @@ flowchart LR
 
 Why two processes: the MCP server is the only component that holds the GitHub token and the KB path. The agent process holds only the model key. Swapping GitHub for Jira means changing one backend file in the server, not the agent (ADR-0004).
 
-## 2b. Profiles and the route node (v1.1)
+## 2b. Profiles and the route node (week 1 class)
 
 A profile (`profiles/<name>.json`) is a domain: scope text, ticket categories, a knowledge-base folder and a ticket file. The app spawns one MCP server per loaded profile (`SMARTDESK_PROFILE=auto` loads all), so each knowledge base and ticket store stays isolated. The graph gained a `route` node ahead of `classify`: it runs `search_kb` on every profile (no model call) and takes the winner only when it clears the gate and is clearly ahead (runner-up below the gate, or under half the raw score); otherwise a small structured model call picks by scope, with the scores as a hint. Mid-flow turns (pending ticket, awaiting email, yes/no) stay on their profile; the caller can pin one. The chosen profile is state (`profile`), appears in the trace (`route: … (retrieval: …)` / `(model …)`) and is printed on every reply, so a reviewer can see which knowledge base an answer came from.
 
-## 2c. The web front and the EC2 deployment (v1.2)
+## 2c. The web front and the EC2 deployment (week 1 class)
 
 `app/src/server.ts` is a second entry point beside the REPL: the same `buildGraph`, the same one-MCP-client-per-profile
 set, keyed by an HTTP session id instead of a terminal. The browser (`app/public/index.html`) posts
@@ -73,7 +73,7 @@ metadata. The checkpointer is still in memory, so sessions die with the process;
 persistent ticket backend are the first three moves toward App Runner or AgentCore Runtime (ADR-0005; the
 `/invocations` + `/ping` routes already follow the AgentCore contract).
 
-## 2d. v2: durable execution, retrieval modes, observability, where data lives
+## 2d. Week 2 class: durable execution, retrieval modes, observability, where data lives
 
 **Durable execution** (`app/src/demo/pipeline.ts`). With a checkpointer, LangGraph saves the state after every step and,
 when a node fails, the results of the nodes that finished in the same parallel step ("pending writes"). Resuming is
@@ -105,7 +105,7 @@ and `reload_kb`. Checkpointed like everything else, so a writer that fails on a 
 
 | Layer | Survives restart | Survives terminate | Production move (same code, new config) |
 |---|---|---|---|
-| Process memory — `MemorySaver` (v1 default; still the REPL/test default) | no | no | — |
+| Process memory — `MemorySaver` (week 1 class default; still the REPL/test default) | no | no | — |
 | Instance disk — `data/checkpoints.sqlite`, `data/tickets-*.json` or `data/tickets.sqlite`, `data/turns.jsonl`, `kb/.index.json` | yes | no | `backup.sh` → S3 with an instance role, or `data/` on its own EBS volume |
 | Off-box — `PostgresSaver` on RDS, a DynamoDB saver, GitHub Issues for tickets | yes | yes | one line in `app/src/checkpointer.ts` / `TICKETS_BACKEND=github` |
 
@@ -138,7 +138,7 @@ stateDiagram-v2
 
 State (`AgentState`): `messages`, `intent`, `email?`, `pendingTicket?` (summary, description, category, priority), `retrieved[]` (chunk ids + scores), `confidence`, `sufficient`, `trace[]`. The checkpointer persists state per `thread_id`, so `email` survives across turns (CNV-2) and `pendingTicket` survives the human-in-the-loop pause. `escalate` (drafts) and `confirm` (interrupts) are separate nodes on purpose: the checkpoint taken before `interrupt()` already contains the draft, so resuming never re-calls the model.
 
-### 3b. Withdrawing, and the temperature check (v2)
+### 3b. Withdrawing, and the temperature check (week 2 class)
 
 A help desk must let people *stop*. A "no" while the desk is waiting for an email drops the draft — the old graph
 re-asked for the email forever. And when the "no" carries evidence that the person is unhappy, a smart desk does one
@@ -299,7 +299,7 @@ flowchart TB
 | MCP server crashes | Agent process exits non-zero with the server's stderr; the CLI prints how to restart |
 | Empty retrieval | Treated as confidence 0 → escalation path |
 
-### 9b. Three layers of "what happens when an agent fails" (v2)
+### 9b. Three layers of "what happens when an agent fails" (week 2 class)
 
 Two loops and one guard, from the inside out. The inner loop is seconds and invisible to the user; the outer loop is the
 durable one — the same mechanism `/studio`'s approve step uses on purpose, because an `interrupt` is a failure you asked for.

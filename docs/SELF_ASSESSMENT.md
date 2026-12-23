@@ -3,14 +3,14 @@
 _A worked example of the self-assessment every learner should run **during** development, not after: score your own
 repo against the course rubric, write down the evidence for each row, and keep the gap list as your backlog. The scores
 below are a strict grader's view of what is in this repo and shown in its demo (nimbus profile, file ticket backend on
-EC2). Scored at v1.2, updated for v2. If you would like the same kind of review of your own capstone, add
+EC2). Scored after the week 1 class, updated for the week 2 class. If you would like the same kind of review of your own capstone, add
 `beeisabelm` as a collaborator on your repo and I will push a short report._
 
 | # | Sub-criterion (marks) | Evidence today | Score | What closes the gap |
 |---|---|---|---|---|
 | A1 | KB quality & breadth (5) | 15 articles / 43 chunks, IT + HR + onboarding + payroll, deliberate gaps (`kb/README.md`) | 3 | Brief minimum is **30 entries** (§10 FAQ): add 15+ articles (HR datasets in the brief §3 are fine) |
 | A2 | Chunking strategy & justification (5) | `## `-heading chunks, intro chunk, front matter; ADR-0002 | 5 | — |
-| A3 | Retrieval quality (5) | hit@1 1.00 / hit@3 1.00 on 16 answerable items (`docs/EVALUATION.md` §4) — tuned on the same set; v2 adds vector + hybrid modes with per-mode eval files | 4 | 10–15 held-out questions written after tuning; fill the vector/hybrid rows |
+| A3 | Retrieval quality (5) | hit@1 1.00 / hit@3 1.00 on 16 answerable items (`docs/EVALUATION.md` §4) — tuned on the same set; the week 2 class adds vector + hybrid modes with per-mode eval files | 4 | 10–15 held-out questions written after tuning; fill the vector/hybrid rows |
 | A4 | LLM grounding — no hallucination (5) | answer-only-from-context prompt, source line on every answer, model self-check gate; **no live measurement** | 3 | `npm run eval -- --live`, fill the Routing/p50 columns and a grounding column |
 | A5 | Confidence / escalation logic (5) | two gates (τ on normalised BM25 + model "sufficient"), measured; ADR-0003 | 5 | — |
 | B1 | External API integration (5) | GitHub Issues backend implemented + unit-tested; **demo and EC2 use the file backend = mock** (brief FAQ: partial marks) | 2.5 | Run the demo with `TICKETS_BACKEND=github` once; show the issue in GitHub in the video |
@@ -31,7 +31,7 @@ EC2). Scored at v1.2, updated for v2. If you would like the same kind of review 
 | F3 | No hard-coded secrets (2) | `.env` only, `.env.example`, key never in user data | 2 | — |
 | F4 | Edge cases (2) | empty message 400, body limit, bad email re-ask | 1.5 | Fuzz a few more inputs in tests |
 | | **Total** | | **≈ 85 / 100** | **≈ 94** with B1/C1 on a real tracker and the live eval filled in |
-| + | Bonus (≤10, capped) | web UI ✔ (two of them), cloud deployment ✔ (EC2, persistent state), own evaluation pipeline ✔ (offline), hybrid search ✔ (v2, gain to be measured), multi-agent KB Studio with critic loop ✔ | ~9 | measure the hybrid gain; IT/HR sub-agents; semantic cache |
+| + | Bonus (≤10, capped) | web UI ✔ (two of them), cloud deployment ✔ (EC2, persistent state), own evaluation pipeline ✔ (offline), hybrid search ✔ (week 2 class, gain to be measured), multi-agent KB Studio with critic loop ✔ | ~9 | measure the hybrid gain; IT/HR sub-agents; semantic cache |
 
 Section 11 self-grid: RAG grounding **Good** · Escalation **Excellent** · Ticket creation **Excellent** (Good if graded on the mock) ·
 Ticket status **Good** · Multi-turn **Excellent** · Knowledge base **Good** (15 < 30) · Code & docs **Excellent**.

@@ -131,7 +131,7 @@ small: scenarios 1–3 are four model calls; the confirm click and the status ch
 
 Logs while you do it (second terminal tab): `journalctl -u smartdesk -f`.
 
-## 5b. v2 scenarios
+## 5b. Week 2 class scenarios
 
 `http://<public-ip>/pipeline` (durable pipeline), `http://<public-ip>/ops` (live turn log), `http://<public-ip>/studio` (KB Studio), `http://<public-ip>:8501` (Streamlit on the same API), and the restart:
 file a ticket up to the review card, `sudo systemctl restart smartdesk`, click **Yes** — it resumes. `docs/DEMO_SCRIPT.md`

@@ -1,6 +1,6 @@
 // Dense (embedding) retrieval and hybrid fusion — the second and third retrieval modes beside BM25.
 //
-//   KB_RETRIEVER=bm25    (default) lexical only — what the v1 eval was tuned on
+//   KB_RETRIEVER=bm25    (default) lexical only — what the week 1 class eval was tuned on
 //   KB_RETRIEVER=vector  cosine similarity over OpenAI embeddings of the same chunks
 //   KB_RETRIEVER=hybrid  both rank lists fused with Reciprocal Rank Fusion (k=60), no tuning
 //

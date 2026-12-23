@@ -1,7 +1,7 @@
 # SmartDesk AI — Product & Engineering Spec
 
 **Project:** Capstone #5, "SmartDesk AI: An Intelligent IT & HR Operations Agent"
-**Author:** Huiting Isabel Milewski · **Status:** v2 (reference example) · **Pattern:** C — RAG + read/write tools + human-in-the-loop
+**Author:** Huiting Isabel Milewski · **Status:** week 2 class (reference example) · **Pattern:** C — RAG + read/write tools + human-in-the-loop
 
 > This document is the first artifact a reviewer should read. It says what the system is for, what it must do, what it deliberately does not do, and which rubric line each requirement earns. Every requirement has an ID; the architecture, tests and demo script refer to those IDs.
 
